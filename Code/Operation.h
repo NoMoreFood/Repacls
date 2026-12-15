@@ -38,6 +38,16 @@ typedef struct ObjectEntry
 }
 ObjectEntry;
 
+// Locate an aligned record inside a variable-length Windows buffer.
+template<typename T>
+T* NativeRecord(void* pBuffer, size_t iLength, size_t iOffset, size_t iHeaderSize = sizeof(T)) noexcept
+{
+	if (!pBuffer || iOffset % alignof(T) || iOffset > iLength || iHeaderSize > iLength - iOffset)
+		return nullptr;
+	void* pRecord = std::span(static_cast<BYTE*>(pBuffer), iLength).subspan(iOffset).data();
+	return static_cast<T*>(pRecord);
+}
+
 // generic header for allow, deny, and audit object aces
 using ACE_ACCESS_HEADER = struct {
 	BYTE AceType;

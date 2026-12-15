@@ -38,7 +38,7 @@ void ObjectFile::GetBaseObject(std::wstring sPath)
 	}
 	oEntryFirst.Depth = 0;
 	oEntryFirst.ObjectType = SE_FILE_OBJECT;
-	oEntryFirst.FileSize = { { tData.nFileSizeLow, static_cast<LONG>(tData.nFileSizeHigh) } };
+	oEntryFirst.FileSize = { { tData.nFileSizeLow, std::bit_cast<LONG>(tData.nFileSizeHigh) } };
 	oEntryFirst.Attributes = tData.dwFileAttributes;
 	oEntryFirst.CreationTime = tData.ftCreationTime;
 	oEntryFirst.ModifiedTime = tData.ftLastWriteTime;
@@ -58,8 +58,16 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 	if (!IsDirectory(oEntry.Attributes) || oEntry.Depth >= OperationDepth::MaxDepth()) return;
 
 	// construct a string that can be used in the rtl apis
-	UNICODE_STRING tPathU = { static_cast<USHORT>(oEntry.Name.size() * sizeof(WCHAR)),
-		static_cast<USHORT>(oEntry.Name.size() * sizeof(WCHAR)),oEntry.Name.data() };
+	UNICODE_STRING tPathU{};
+	if (FAILED(SizeTToUShort(oEntry.Name.size() * sizeof(WCHAR), &tPathU.Length)))
+	{
+		InputOutput::AddError(L"Directory path is too long to enumerate.");
+		InputOutput::WriteToScreen();
+		++oProcessor.ItemsEnumerationFailures;
+		return;
+	}
+	tPathU.MaximumLength = tPathU.Length;
+	tPathU.Buffer = oEntry.Name.data();
 
 	// update object attributes object
 	OBJECT_ATTRIBUTES oAttributes;
@@ -92,40 +100,45 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 	{
 		// child processing changes the current diagnostic path
 		InputOutput::AddFile(oEntry.Name);
-		thread_local BYTE DirectoryInfo[MAX_DIRECTORY_BUFFER];
+		alignas(FILE_DIRECTORY_INFORMATION) thread_local std::array<BYTE, MAX_DIRECTORY_BUFFER> DirectoryInfo;
 		Status = NtQueryDirectoryFile(hFindFile, nullptr, nullptr, nullptr, &IoStatusBlock,
-		    DirectoryInfo, MAX_DIRECTORY_BUFFER, static_cast<FILE_INFORMATION_CLASS>(FileDirectoryInformation),
+		    DirectoryInfo.data(), MAX_DIRECTORY_BUFFER, static_cast<FILE_INFORMATION_CLASS>(FileDirectoryInformation),
 		    FALSE, nullptr, (bFirstRun) ? TRUE : FALSE);
 
 		// done processing
 		if (Status == STATUS_NO_MORE_FILES) break;
 
-		if (Status != 0)
+		if (Status != 0 || IoStatusBlock.Information > DirectoryInfo.size())
 		{
 			InputOutput::AddError(L"An error occurred while enumerating items in the directory");
 			++oProcessor.ItemsEnumerationFailures;
 			break;
 		}
 
-		for (FILE_DIRECTORY_INFORMATION* oInfo = (FILE_DIRECTORY_INFORMATION*)DirectoryInfo;
-			oInfo != nullptr; oInfo = (FILE_DIRECTORY_INFORMATION*)((BYTE*)oInfo + oInfo->NextEntryOffset))
+		// Check record boundaries before using the variable-length file name.
+		constexpr size_t iHeader = offsetof(FILE_DIRECTORY_INFORMATION, FileName);
+		const size_t iLength = IoStatusBlock.Information;
+		size_t iNext = 0;
+		do
 		{
-			// continue immediately if we get the '.' or '..' entries
-			if (IsDirectory(oInfo->FileAttributes))
+			const size_t iOffset = iNext;
+			const auto* oInfo = NativeRecord<FILE_DIRECTORY_INFORMATION>(
+				DirectoryInfo.data(), iLength, iOffset, iHeader);
+			if (!oInfo || oInfo->FileNameLength % sizeof(WCHAR) ||
+				oInfo->FileNameLength > iLength - iOffset - iHeader ||
+				(oInfo->NextEntryOffset && (oInfo->NextEntryOffset < iHeader + oInfo->FileNameLength ||
+					oInfo->NextEntryOffset >= iLength - iOffset)))
 			{
-				if (((oInfo->FileNameLength == 2 * sizeof(WCHAR)) && memcmp(oInfo->FileName, L"..", 2 * sizeof(WCHAR)) == 0) ||
-					((oInfo->FileNameLength == 1 * sizeof(WCHAR)) && memcmp(oInfo->FileName, L".", 1 * sizeof(WCHAR)) == 0))
-				{
-					if (oInfo->NextEntryOffset == 0) break; else continue;
-				}
+				InputOutput::AddError(L"Invalid directory entry.");
+				++oProcessor.ItemsEnumerationFailures;
+				break;
 			}
+			iNext = oInfo->NextEntryOffset ? iOffset + oInfo->NextEntryOffset : 0;
+			const std::wstring_view sName(std::data(oInfo->FileName), oInfo->FileNameLength / sizeof(WCHAR));
+			if (IsDirectory(oInfo->FileAttributes) && (sName == L"." || sName == L"..")) continue;
 
 			// skip protected children before processing or descending into them
-			if (IsHiddenSystem(oInfo->FileAttributes) && InputOutput::ExcludeHiddenSystem())
-			{
-				if (oInfo->NextEntryOffset == 0) break;
-				continue;
-			}
+			if (IsHiddenSystem(oInfo->FileAttributes) && InputOutput::ExcludeHiddenSystem()) continue;
 
 			// construct the entry
 			ObjectEntry oSubEntry;
@@ -133,20 +146,18 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 			oSubEntry.ObjectType = SE_FILE_OBJECT;
 			oSubEntry.FileSize = oInfo->EndOfFile;
 			oSubEntry.Attributes = oInfo->FileAttributes;
-			oSubEntry.CreationTime = { oInfo->CreationTime.LowPart, static_cast<DWORD>(oInfo->CreationTime.HighPart) };
-			oSubEntry.ModifiedTime = { oInfo->LastWriteTime.LowPart, static_cast<DWORD>(oInfo->LastWriteTime.HighPart) };
-			oSubEntry.Name = oEntry.Name + ((oEntry.Depth == 0 && oEntry.Name.back() == '\\') ? L"" : L"\\")
-				+ std::wstring(oInfo->FileName, oInfo->FileNameLength / sizeof(WCHAR));
+			oSubEntry.CreationTime = std::bit_cast<FILETIME>(oInfo->CreationTime);
+			oSubEntry.ModifiedTime = std::bit_cast<FILETIME>(oInfo->LastWriteTime);
+			oSubEntry.Name = oEntry.Name;
+			if (!oSubEntry.Name.ends_with(L'\\')) oSubEntry.Name += L'\\';
+			oSubEntry.Name += sName;
 
 			// process leaf objects immediately and queue only directories to enumerate
 			if (IsDirectory(oSubEntry.Attributes) && !IsReparsePoint(oSubEntry.Attributes))
 				oProcessor.GetQueue().Push(std::move(oSubEntry));
 			else
 				oProcessor.AnalyzeSecurity(oSubEntry);
-
-			// this loop is complete, exit
-			if (oInfo->NextEntryOffset == 0) break;
-		}
+		} while (iNext);
 	}
 
 	// cleanup

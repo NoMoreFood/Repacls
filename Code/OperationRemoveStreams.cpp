@@ -26,36 +26,44 @@ void OperationRemoveStreams::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	}
 
 	// grow the reusable buffer only when the stream list does not fit
-	thread_local std::vector<BYTE> sInfoBuffer(16 * 1024);
-	while (!GetFileInformationByHandleEx(hFile, FileStreamInfo, sInfoBuffer.data(),
-		static_cast<DWORD>(sInfoBuffer.size())))
+	thread_local DWORD iCapacity = 16 * 1024;
+	thread_local std::vector<BYTE> sInfoBuffer(iCapacity);
+	while (!GetFileInformationByHandleEx(hFile, FileStreamInfo, sInfoBuffer.data(), iCapacity))
 	{
 		const DWORD iError = GetLastError();
 		if (iError == ERROR_HANDLE_EOF) return;
-		if ((iError != ERROR_MORE_DATA && iError != ERROR_INSUFFICIENT_BUFFER) || sInfoBuffer.size() > MAXDWORD / 2)
+		if ((iError != ERROR_MORE_DATA && iError != ERROR_INSUFFICIENT_BUFFER) || iCapacity > MAXDWORD / 2)
 		{
 			InputOutput::AddError(L"Unable to enumerate file streams.");
 			return;
 		}
-		sInfoBuffer.resize(sInfoBuffer.size() * 2);
+		iCapacity *= 2;
+		sInfoBuffer.resize(iCapacity);
 	}
 
-	// iterate over the returned stream records
-	for (auto pStreamInfo = reinterpret_cast<FILE_STREAM_INFO*>(sInfoBuffer.data()); pStreamInfo->StreamNameLength;
-		pStreamInfo = reinterpret_cast<FILE_STREAM_INFO*>(reinterpret_cast<BYTE*>(pStreamInfo) +
-			pStreamInfo->NextEntryOffset))
+	// Check record boundaries before using each variable-length stream name.
+	constexpr size_t iHeader = offsetof(FILE_STREAM_INFO, StreamName);
+	size_t iNext = 0;
+	do
 	{
-		// skip main data stream
-		constexpr WCHAR sData[] = L"::$DATA";
-		if (_countof(sData) - 1 == pStreamInfo->StreamNameLength / sizeof(WCHAR) &&
-			_wcsnicmp(pStreamInfo->StreamName, sData, _countof(sData) - 1) == 0)
+		const size_t iOffset = iNext;
+		const auto* pInfo = NativeRecord<FILE_STREAM_INFO>(sInfoBuffer.data(), iCapacity, iOffset, iHeader);
+		if (!pInfo || pInfo->StreamNameLength % sizeof(WCHAR) ||
+			pInfo->StreamNameLength > iCapacity - iOffset - iHeader ||
+			(pInfo->NextEntryOffset && (pInfo->NextEntryOffset < iHeader + pInfo->StreamNameLength ||
+				pInfo->NextEntryOffset >= iCapacity - iOffset)))
 		{
-			if (pStreamInfo->NextEntryOffset == 0) break;
-			continue;
+			InputOutput::AddError(L"Invalid file stream entry.");
+			return;
 		}
+		if (!pInfo->StreamNameLength) break;
+		iNext = pInfo->NextEntryOffset ? iOffset + pInfo->NextEntryOffset : 0;
+
+		// skip main data stream
+		const std::wstring sStream(std::data(pInfo->StreamName), pInfo->StreamNameLength / sizeof(WCHAR));
+		if (_wcsicmp(sStream.c_str(), L"::$DATA") == 0) continue;
 
 		// remove the stream
-		std::wstring sStream(pStreamInfo->StreamName, pStreamInfo->StreamNameLength / sizeof(WCHAR));
 		if (std::regex_match(sStream, tRegex))
 		{
 			std::wstring sFullStreamName = (tObjectEntry.Name + sStream);
@@ -86,7 +94,5 @@ void OperationRemoveStreams::ProcessObjectAction(ObjectEntry& tObjectEntry)
 				InputOutput::AddError(L"Unable to delete stream: " + sStream + L" (" + std::to_wstring(iDeleteError) + L")");
 			}
 		}
-		// break if no next stream
-		if (pStreamInfo->NextEntryOffset == 0) break;
-	}
+	} while (iNext);
 }
