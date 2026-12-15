@@ -9,12 +9,12 @@ OperationMoveDomain::OperationMoveDomain(std::queue<std::wstring> & oArgList, co
 
 	// both commands resolve the same accounts, only moves can change owner and group
 	bCopy = sCommand == L"CopyDomain";
-	tSourceDomain = GetSidFromName(sSubArgs[0]);
-	tTargetDomain = GetSidFromName(sSubArgs[1]);
+	tSourceDomain = GetSidFromName(sSubArgs.at(0));
+	tTargetDomain = GetSidFromName(sSubArgs.at(1));
 	if (!tSourceDomain || !tTargetDomain)
 	{
 		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.",
-			tSourceDomain ? sSubArgs[1] : sSubArgs[0], sCommand);
+			tSourceDomain ? sSubArgs.at(1) : sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 	sTargetDomain = GetDomainNameFromSid(tTargetDomain);

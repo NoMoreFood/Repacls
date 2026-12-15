@@ -22,10 +22,7 @@ void OperationLocateShortcut::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	if (IsDirectory(tObjectEntry.Attributes)) return;
 
 	// skip any file names that do not match the regex
-	const WCHAR* sFileName = tObjectEntry.Name.c_str();
-	const WCHAR* sLastSep = wcsrchr(sFileName, L'\\');
-	if (sLastSep != nullptr) sFileName = sLastSep + 1;
-	if (!std::regex_match(sFileName, tRegexLink)) return;
+	if (!MatchesFileName(tObjectEntry.Name, tRegexLink)) return;
 
 	// initialize com for this thread
 	InitThreadCom();
@@ -80,10 +77,12 @@ void OperationLocateShortcut::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	// get link data
 	std::wstring sTargetPath = L"<ERROR READING>";
 	std::wstring sWorkingDirectory = L"<ERROR READING>";
-	WCHAR sTargetPathRaw[MAX_PATH] = {};
-	WCHAR sWorkingDirRaw[MAX_PATH] = {};
-	if (SUCCEEDED(oLink->GetPath(sTargetPathRaw, MAX_PATH, nullptr, SLGP_RAWPATH))) sTargetPath = sTargetPathRaw;
-	if (SUCCEEDED(oLink->GetWorkingDirectory(sWorkingDirRaw, MAX_PATH))) sWorkingDirectory = sWorkingDirRaw;
+	std::array<WCHAR, MAX_PATH> sTargetPathRaw{};
+	std::array<WCHAR, MAX_PATH> sWorkingDirRaw{};
+	if (SUCCEEDED(oLink->GetPath(sTargetPathRaw.data(), MAX_PATH, nullptr, SLGP_RAWPATH)))
+		sTargetPath = sTargetPathRaw.data();
+	if (SUCCEEDED(oLink->GetWorkingDirectory(sWorkingDirRaw.data(), MAX_PATH)))
+		sWorkingDirectory = sWorkingDirRaw.data();
 
 	// check if the target path matches out regex filter 
 	if (std::regex_match(sTargetPath, tRegexTarget))

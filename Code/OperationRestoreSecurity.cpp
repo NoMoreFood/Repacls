@@ -11,7 +11,7 @@ OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring> & oA
 		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> tDesc;
 		ULONG iDescSize = 0;
 		if (iSeparator == std::wstring::npos || iSeparator == 0 || iSeparator + 1 == sLine.size() ||
-			!ConvertStringSecurityDescriptorToSecurityDescriptor(sLine.c_str() + iSeparator + 1,
+			!ConvertStringSecurityDescriptorToSecurityDescriptor(std::addressof(sLine.at(iSeparator + 1)),
 				SDDL_REVISION_1, &tDesc, &iDescSize))
 		{
 			Print(L"ERROR: Unable to parse string security descriptor file for restoration.");
@@ -19,8 +19,9 @@ OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring> & oA
 		}
 
 		// retain an owned snapshot for repeated and concurrent restores
-		const auto pDesc = static_cast<const BYTE*>(*tDesc);
-		oImportMap[sLine.substr(0, iSeparator)].assign(pDesc, pDesc + iDescSize);
+		auto& oData = oImportMap[sLine.substr(0, iSeparator)];
+		oData.resize(iDescSize);
+		memcpy(oData.data(), *tDesc, iDescSize);
 	});
 
 	// process the complete descriptor

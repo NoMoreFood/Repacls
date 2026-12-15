@@ -15,10 +15,7 @@ OperationLocate::OperationLocate(std::queue<std::wstring> & oArgList, const std:
 void OperationLocate::ProcessObjectAction(ObjectEntry & tObjectEntry)
 {
 	// skip any file names that do not match the regex
-	const WCHAR * sFileName = tObjectEntry.Name.c_str();
-	const WCHAR * sLastSep = wcsrchr(sFileName, L'\\');
-	if (sLastSep != nullptr) sFileName = sLastSep + 1;
-	if (!std::regex_match(sFileName, tRegex)) return;
+	if (!MatchesFileName(tObjectEntry.Name, tRegex)) return;
 
 	// get common file attributes
 	const std::wstring sSize = FileSizeToString(tObjectEntry.FileSize);

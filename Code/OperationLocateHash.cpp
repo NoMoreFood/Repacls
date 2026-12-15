@@ -36,9 +36,8 @@ OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, co
 
 	// initialize hashing environment (algorithm handle only; per-thread hash handles
 	// are created lazily inside ProcessObjectAction)
-	DWORD ResultLength = 0;
-	if (BCryptOpenAlgorithmProvider(&hAlgHandle, hashAlg->second, nullptr, BCRYPT_HASH_REUSABLE_FLAG) != 0 ||
-		BCryptGetProperty(hAlgHandle, BCRYPT_HASH_LENGTH, (PBYTE)&iHashLength, sizeof(DWORD), &ResultLength, 0) != 0)
+	if (FAILED(SizeTToDWord(iHashStringLength / 2, &iHashLength)) ||
+		BCryptOpenAlgorithmProvider(&hAlgHandle, hashAlg->second, nullptr, BCRYPT_HASH_REUSABLE_FLAG) != 0)
 	{
 		Print(L"ERROR: Could not setup hashing environment.");
 		std::exit(-1);
@@ -49,8 +48,8 @@ OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, co
 	std::ranges::transform(sHashText, sHashText.begin(), towlower);
 	aHashToMatch.resize(iHashLength);
 	DWORD iBytesRead = iHashLength;
-	if (CryptStringToBinary(sHash.c_str(), static_cast<DWORD>(sHash.size()),
-		CRYPT_STRING_HEX_ANY, aHashToMatch.data(), &iBytesRead, nullptr, nullptr) == FALSE || iBytesRead != (DWORD)iHashLength)
+	if (CryptStringToBinary(sHash.c_str(), 0,
+		CRYPT_STRING_HEX_ANY, aHashToMatch.data(), &iBytesRead, nullptr, nullptr) == FALSE || iBytesRead != iHashLength)
 	{
 		Print(L"ERROR: Invalid hash '{}' specified for parameter '{}'.", sHash, sCommand);
 		std::exit(-1);
@@ -70,16 +69,14 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 	if (iSizeToMatch != -1 && tObjectEntry.FileSize.QuadPart != iSizeToMatch) return;
 
 	// skip any file names that do not match the regex
-	const WCHAR* sFileName = tObjectEntry.Name.c_str();
-	const WCHAR* sLastSep = wcsrchr(sFileName, L'\\');
-	if (sLastSep != nullptr) sFileName = sLastSep + 1;
-	if (!std::regex_match(sFileName, tRegex)) return;
+	if (!MatchesFileName(tObjectEntry.Name, tRegex)) return;
 
 	// each supported digest size identifies a separate reusable hash on this thread
 	thread_local std::map<DWORD, SmartPointer<BCRYPT_HASH_HANDLE, BCryptDestroyHash>> oHashHandles;
 	auto& tHashHandle = oHashHandles.try_emplace(iHashLength).first->second;
 	thread_local std::vector<BYTE> tHash;
-	thread_local std::vector<BYTE> tBuffer(2ull * 1024ull * 1024ull);
+	constexpr DWORD iBufferSize = 2 * 1024 * 1024;
+	thread_local std::vector<BYTE> tBuffer(iBufferSize);
 	if (!tHashHandle.IsValid())
 	{
 		if (BCryptCreateHash(hAlgHandle, &tHashHandle, nullptr, 0, nullptr, 0, BCRYPT_HASH_REUSABLE_FLAG) != 0)
@@ -101,7 +98,7 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 	DWORD iReadResult = 0;
 	DWORD iHashResult = 0;
 	DWORD iReadBytes = 0;
-	while ((iReadResult = ReadFile(hFile, tBuffer.data(), static_cast<DWORD>(tBuffer.size()), &iReadBytes, nullptr)) != 0 && iReadBytes > 0)
+	while ((iReadResult = ReadFile(hFile, tBuffer.data(), iBufferSize, &iReadBytes, nullptr)) != 0 && iReadBytes > 0)
 	{
 		iHashResult = BCryptHashData(tHashHandle, tBuffer.data(), iReadBytes, 0);
 		if (iHashResult != 0) break;

@@ -75,10 +75,10 @@ void ObjectRegistry::GetChildObjects(ObjectEntry& oEntry)
 	// enumerate children
 	LSTATUS hResult = ERROR_SUCCESS;
 	FILETIME tModified{};
-	WCHAR sKeyName[MAX_PATH] = {};
-	DWORD iKeyName = _countof(sKeyName);
-	for (DWORD iIndex = 0; (hResult = RegEnumKeyEx(hParentKey, iIndex, sKeyName, &iKeyName, nullptr,
-			nullptr, nullptr, &tModified)) != ERROR_NO_MORE_ITEMS; ++iIndex, iKeyName = _countof(sKeyName))
+	std::array<WCHAR, MAX_PATH> sKeyName{};
+	DWORD iKeyName = MAX_PATH;
+	for (DWORD iIndex = 0; (hResult = RegEnumKeyEx(hParentKey, iIndex, sKeyName.data(), &iKeyName, nullptr,
+			nullptr, nullptr, &tModified)) != ERROR_NO_MORE_ITEMS; ++iIndex, iKeyName = MAX_PATH)
 	{
 		if (hResult != ERROR_SUCCESS)
 		{
@@ -93,8 +93,8 @@ void ObjectRegistry::GetChildObjects(ObjectEntry& oEntry)
 		tReg.ModifiedTime = tModified;
 		tReg.ObjectType = SE_REGISTRY_KEY;
 		tReg.hObject = oEntry.hObject;
-		tReg.Name = oEntry.Name + sSeperator + sKeyName;
-		tReg.NameExtended = oEntry.NameExtended + sSeperator + sKeyName;
+		tReg.Name = oEntry.Name + sSeperator + sKeyName.data();
+		tReg.NameExtended = oEntry.NameExtended + sSeperator + sKeyName.data();
 		tReg.Attributes = FILE_ATTRIBUTE_DIRECTORY;
 		oProcessor.GetQueue().Push(std::move(tReg));
 	}

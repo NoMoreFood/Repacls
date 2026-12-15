@@ -4,5 +4,10 @@
 OperationDepth::OperationDepth(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// limit the scan to the requested depth
-	MaxDepth() = static_cast<unsigned int>(ParseNumber(NextArgument(oArgList), sCommand, UINT_MAX));
+	const auto iDepth = ParseNumber(NextArgument(oArgList), sCommand);
+	if (FAILED(LongLongToUInt(iDepth, &MaxDepth())))
+	{
+		Print(L"ERROR: Invalid number '{}' specified for parameter '{}'.", iDepth, sCommand);
+		std::exit(-1);
+	}
 }

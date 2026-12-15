@@ -418,10 +418,11 @@ std::pair<std::wstring, std::wstring> Operation::PatternArgument(std::queue<std:
 	bool bInClass = false;
 	for (size_t i = 0; i < sValue.size(); ++i)
 	{
-		if (sValue[i] == L'\\') ++i;
-		else if (sValue[i] == L'[') bInClass = true;
-		else if (sValue[i] == L']') bInClass = false;
-		else if (sValue[i] == L':' && !bInClass && !(i >= 2 && sValue[i - 2] == L'(' && sValue[i - 1] == L'?'))
+		if (sValue.at(i) == L'\\') ++i;
+		else if (sValue.at(i) == L'[') bInClass = true;
+		else if (sValue.at(i) == L']') bInClass = false;
+		else if (sValue.at(i) == L':' && !bInClass &&
+			!(i >= 2 && sValue.at(i - 2) == L'(' && sValue.at(i - 1) == L'?'))
 		{
 			if (i && i + 1 < sValue.size()) return { sValue.substr(0, i), sValue.substr(i + 1) };
 			bRequireSuffix = true;

@@ -33,15 +33,16 @@ PSID GetSidFromName(const std::wstring& sAccountName)
 	SmartPointer<PSID, LocalFree> tSid;
 	if (!ConvertStringSidToSid(sAccountName.c_str(), &tSid))
 	{
-		BYTE tBuffer[SECURITY_MAX_SID_SIZE]{};
-		WCHAR sDomain[UNLEN + 1]{};
-		DWORD iSidSize = sizeof(tBuffer), iDomainSize = _countof(sDomain);
+		alignas(DWORD) std::array<BYTE, SECURITY_MAX_SID_SIZE> tBuffer{};
+		std::array<WCHAR, UNLEN + 1> sDomain{};
+		DWORD iSidSize = SECURITY_MAX_SID_SIZE, iDomainSize = UNLEN + 1;
 		SID_NAME_USE tUse{};
-		if (LookupAccountName(nullptr, sAccountName.c_str(), tBuffer, &iSidSize, sDomain, &iDomainSize, &tUse))
+		if (LookupAccountName(nullptr, sAccountName.c_str(), tBuffer.data(), &iSidSize,
+			sDomain.data(), &iDomainSize, &tUse))
 		{
 			tSid = LocalAlloc(LMEM_FIXED, iSidSize);
 			if (!tSid) return nullptr;
-			memcpy(tSid, tBuffer, iSidSize);
+			memcpy(tSid, tBuffer.data(), iSidSize);
 		}
 		else if (GetLastError() != ERROR_NONE_MAPPED) return nullptr;
 	}
@@ -72,13 +73,13 @@ std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
 
 	// lookup the name for this sid
 	SID_NAME_USE tNameUse = {};
-	WCHAR sAccountName[UNLEN + 1] = {};
-	DWORD iAccountNameSize = _countof(sAccountName);
-	WCHAR sDomainName[UNLEN + 1] = {};
-	DWORD iDomainName = _countof(sDomainName);
+	std::array<WCHAR, UNLEN + 1> sAccountName{};
+	DWORD iAccountNameSize = UNLEN + 1;
+	std::array<WCHAR, UNLEN + 1> sDomainName{};
+	DWORD iDomainName = UNLEN + 1;
 	std::wstring sFullName;
-	if (LookupAccountSid(nullptr, tSid, sAccountName,
-	                     &iAccountNameSize, sDomainName, &iDomainName, &tNameUse) == 0)
+	if (LookupAccountSid(nullptr, tSid, sAccountName.data(),
+	                     &iAccountNameSize, sDomainName.data(), &iDomainName, &tNameUse) == 0)
 	{
 		const DWORD iError = GetLastError();
 		if (iError != ERROR_NONE_MAPPED)
@@ -90,8 +91,7 @@ std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
 	else
 	{
 		// generate full name in domain\name format
-		sFullName = std::wstring(sDomainName) +
-			L"\\" + std::wstring(sAccountName);
+		sFullName = std::wstring(sDomainName.data()) + L"\\" + sAccountName.data();
 	}
 
 	// store an owned key and use the winning lookup if another thread resolved it first
@@ -147,10 +147,10 @@ std::wstring GenerateInheritanceFlags(DWORD iCurrentFlags)
 std::wstring GenerateAccessMask(DWORD iCurrentMask)
 {
 	// define the aesthetic names of permission 
-	static struct MaskDefinitionsType
+	static constexpr struct MaskDefinitionsType
 	{
 		const DWORD Mask;
-		const std::wstring Description;
+		const WCHAR* Description;
 	}
 	MaskDefinitions[] =
 	{
@@ -182,13 +182,13 @@ std::wstring GenerateAccessMask(DWORD iCurrentMask)
 
 	// loop through the mask and construct of string of the names
 	std::wstring sMaskList;
-	for (unsigned int iMaskEntry = 0; iMaskEntry < _countof(MaskDefinitions) && iCurrentMask > 0; ++iMaskEntry)
+	for (const auto& [iMask, sDescription] : MaskDefinitions)
 	{
-		if ((MaskDefinitions[iMaskEntry].Mask & iCurrentMask) == MaskDefinitions[iMaskEntry].Mask)
-		{
-			sMaskList += MaskDefinitions[iMaskEntry].Description + L";";
-			iCurrentMask ^= MaskDefinitions[iMaskEntry].Mask;
-		}
+		if ((iCurrentMask & iMask) != iMask) continue;
+		sMaskList += sDescription;
+		sMaskList += L';';
+		iCurrentMask ^= iMask;
+		if (!iCurrentMask) break;
 	}
 
 	// if any remaining permission bits exist, append them as well
@@ -256,12 +256,13 @@ void ReadInputFile(const std::wstring& sPath, const std::function<void(const std
 		if (bFirst && sBytes.starts_with("\xEF\xBB\xBF")) sBytes.erase(0, 3);
 		bFirst = false;
 		if (sBytes.ends_with('\r')) sBytes.pop_back();
-		if (sBytes.empty() || sBytes.size() > INT_MAX || sBytes.find_first_of("\r\x1A\0", 0, 3) != std::string::npos)
+		int iBytes = 0;
+		if (sBytes.empty() || FAILED(SizeTToInt(sBytes.size(), &iBytes)) ||
+			sBytes.find_first_of("\r\x1A\0", 0, 3) != std::string::npos)
 			ReadError();
 
 		// a UTF-8 line never expands to more UTF-16 code units than its byte count
 		sLine.resize(sBytes.size());
-		const int iBytes = static_cast<int>(sBytes.size());
 		const int iLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sBytes.data(), iBytes,
 			sLine.data(), iBytes);
 		if (!iLength) ReadError();
@@ -307,6 +308,13 @@ std::wregex CompileRegex(const std::wstring& sPattern, const std::wstring& sComm
 	}
 }
 
+bool MatchesFileName(std::wstring_view sPath, const std::wregex& oPattern)
+{
+	// Match only the final component, including the entire name for a relative leaf.
+	sPath.remove_prefix(sPath.find_last_of(L'\\') + 1);
+	return std::regex_match(sPath.begin(), sPath.end(), oPattern);
+}
+
 HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, const std::wstring& sHeader)
 {
 	// match aliases by volume and file ID before truncating a report
@@ -323,7 +331,7 @@ HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, con
 
 	// named streams on the same file have identical file IDs but independent contents
 	const auto iName = sPath.find_last_of(L"\\/") + 1;
-	const bool bDriveRelative = !iName && sPath.size() > 1 && sPath[1] == L':';
+	const bool bDriveRelative = !iName && sPath.size() > 1 && sPath.at(1) == L':';
 	const auto iStream = sPath.find(L':', bDriveRelative ? 2 : iName);
 	std::wstring sStream;
 	if (iStream != std::wstring::npos)
@@ -419,14 +427,15 @@ std::wstring FileAttributesToString(const DWORD iAttributes)
 	return sAttributes;
 }
 
-BOOL WriteToFile(const std::wstring& sStringToWrite, HANDLE hFile) noexcept
+BOOL WriteToFile(const std::wstring& sStringToWrite, HANDLE hFile)
 {
 	if (sStringToWrite.empty()) return TRUE;
-	if (sStringToWrite.size() > INT_MAX) return FALSE;
+	int iLength = 0;
+	if (FAILED(SizeTToInt(sStringToWrite.size(), &iLength))) return FALSE;
 
 	// see how many characters we need to store as utf-8
 	int iChars = WideCharToMultiByte(CP_UTF8, 0, sStringToWrite.c_str(),
-		static_cast<int>(sStringToWrite.size()), nullptr, 0, nullptr, nullptr);
+		iLength, nullptr, 0, nullptr, nullptr);
 	if (iChars == 0)
 	{
 		return FALSE;
@@ -436,16 +445,16 @@ BOOL WriteToFile(const std::wstring& sStringToWrite, HANDLE hFile) noexcept
 	thread_local std::string sString;
 	sString.resize(iChars);
 	iChars = WideCharToMultiByte(CP_UTF8, 0, sStringToWrite.c_str(),
-		static_cast<int>(sStringToWrite.size()), sString.data(), iChars, nullptr, nullptr);
+		iLength, sString.data(), iChars, nullptr, nullptr);
 	if (iChars == 0)
 	{
 		return FALSE;
 	}
 
 	// write to file, free memory, and return result
-	DWORD iBytes = 0;
-	return WriteFile(hFile, sString.data(), static_cast<DWORD>(sString.size()), &iBytes, nullptr) &&
-		iBytes == sString.size();
+	DWORD iBytes = 0, iToWrite = 0;
+	return SUCCEEDED(IntToDWord(iChars, &iToWrite)) &&
+		WriteFile(hFile, sString.data(), iToWrite, &iBytes, nullptr) && iBytes == iToWrite;
 }
 
 VOID InitThreadCom()

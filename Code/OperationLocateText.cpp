@@ -20,12 +20,10 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 {
 	if (IsDirectory(tObjectEntry.Attributes)) return;
 
-	const WCHAR* sFileName = tObjectEntry.Name.c_str();
-	const WCHAR* sLastSep = wcsrchr(sFileName, L'\\');
-	if (sLastSep != nullptr) sFileName = sLastSep + 1;
-	if (!std::regex_match(sFileName, tFileRegex)) return;
+	if (!MatchesFileName(tObjectEntry.Name, tFileRegex)) return;
 
-	thread_local std::vector<char> tReadBuffer(64 * 1024);
+	constexpr DWORD iBufferSize = 64 * 1024;
+	thread_local std::vector<char> tReadBuffer(iBufferSize);
 
 	SmartPointer<HANDLE, CloseHandle> hFile(CreateFile(tObjectEntry.Name.c_str(), GENERIC_READ,
 		FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
@@ -44,7 +42,8 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	auto WriteLine = [&](std::string_view sBytes)
 	{
 		std::wstring sLine;
-		if (sBytes.size() > INT_MAX || (bUtf16 && sBytes.size() % sizeof(WCHAR) != 0))
+		int iByteCount = 0;
+		if (FAILED(SizeTToInt(sBytes.size(), &iByteCount)) || (bUtf16 && sBytes.size() % sizeof(WCHAR) != 0))
 		{
 			InputOutput::AddError(L"Unable to decode text line.");
 			return false;
@@ -59,7 +58,6 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 		else if (!sBytes.empty())
 		{
 			UINT iCodePage = CP_UTF8;
-			const int iByteCount = static_cast<int>(sBytes.size());
 			int iLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sBytes.data(), iByteCount, nullptr, 0);
 			if (iLength == 0)
 			{
@@ -89,7 +87,7 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	for (;;)
 	{
 		DWORD iBytesRead = 0;
-		if (!ReadFile(hFile, tReadBuffer.data(), static_cast<DWORD>(tReadBuffer.size()), &iBytesRead, nullptr))
+		if (!ReadFile(hFile, tReadBuffer.data(), iBufferSize, &iBytesRead, nullptr))
 		{
 			InputOutput::AddError(L"Unable to read file data.");
 			return;
@@ -97,23 +95,22 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 		if (iBytesRead == 0) break;
 
 		// consume the encoding marker once at the beginning of the file
-		size_t iOffset = 0;
+		std::string_view sChunk(tReadBuffer.data(), iBytesRead);
 		if (bFirstRead)
 		{
-			const auto* pRaw = reinterpret_cast<const unsigned char*>(tReadBuffer.data());
-			bUtf16 = iBytesRead >= 2 && pRaw[0] == 0xFF && pRaw[1] == 0xFE;
-			if (bUtf16) iOffset = 2;
-			else if (iBytesRead >= 3 && pRaw[0] == 0xEF && pRaw[1] == 0xBB && pRaw[2] == 0xBF) iOffset = 3;
+			bUtf16 = sChunk.starts_with("\xFF\xFE");
+			if (bUtf16) sChunk.remove_prefix(2);
+			else if (sChunk.starts_with("\xEF\xBB\xBF")) sChunk.remove_prefix(3);
 			bFirstRead = false;
 		}
-		sPending.append(tReadBuffer.data() + iOffset, iBytesRead - iOffset);
+		sPending.append(sChunk);
 
 		// carry incomplete code units and lines across read boundaries
 		const size_t iCharSize = bUtf16 ? sizeof(WCHAR) : 1;
 		size_t iLineStart = 0;
 		for (; iScanOffset + iCharSize <= sPending.size(); iScanOffset += iCharSize)
 		{
-			if (sPending[iScanOffset] != '\n' || (bUtf16 && sPending[iScanOffset + 1] != '\0')) continue;
+			if (sPending.at(iScanOffset) != '\n' || (bUtf16 && sPending.at(iScanOffset + 1) != '\0')) continue;
 			if (!WriteLine(std::string_view(sPending).substr(iLineStart, iScanOffset - iLineStart))) return;
 			iLineStart = iScanOffset + iCharSize;
 		}
