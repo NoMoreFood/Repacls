@@ -4,6 +4,7 @@
 #include <LMAPIbuf.h>
 #include <Iads.h>
 #include <AdsHlp.h>
+#include <AdsErr.h>
 #include <atlbase.h>
 #include <DsGetDC.h>
 
@@ -23,31 +24,33 @@
 OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
 	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList);
+	const auto [sDomain, sOptions] = PatternArgument(oArgList, false);
 
 	// address site argument option
-	const bool bFilterSite = _wcsicmp(sCommand.c_str(), GetCommandSite().c_str()) == 0;
-	std::vector<std::wstring> sSiteArgs;
-	if (bFilterSite) sSiteArgs = ProcessAndCheckArgs(1, oArgList);
+	const bool bFilterSite = sCommand == L"DomainPathsWithSite";
+	std::wregex oSite;
+	if (bFilterSite) oSite = CompileRegex(NextArgument(oArgList), sCommand, std::wregex::ECMAScript);
 
 	// initialize com for this thread
 	InitThreadCom();
 
 	// initialize windows socket library
-	WSADATA tWinSockData;
+	WSADATA tWinSockData{};
 	if (WSAStartup(MAKEWORD(2, 2), &tWinSockData) != 0)
 	{
 		Print(L"Could not initialize Windows Sockets.");
 		std::exit(-1);
 	}
 
+	struct SocketGuard { ~SocketGuard() { WSACleanup(); } } oSocketGuard;
+
 	// find a domain controller for the specified domain
 	SmartPointer<PDOMAIN_CONTROLLER_INFO> pDomainControllerInfo(NetApiBufferFree, nullptr);
-	if (DsGetDcName(nullptr, sSubArgs.at(0).c_str(), nullptr, nullptr,
+	if (DsGetDcName(nullptr, sDomain.c_str(), nullptr, nullptr,
 		DS_IS_FLAT_NAME | DS_RETURN_DNS_NAME | DS_TRY_NEXTCLOSEST_SITE | DS_FORCE_REDISCOVERY,
 		&pDomainControllerInfo) != ERROR_SUCCESS)
 	{
-		Print(L"ERROR: Could not locate domain controller for domain '{}'", sSubArgs.at(0));
+		Print(L"ERROR: Could not locate domain controller for domain '{}'", sDomain);
 		std::exit(-1);
 	}
 
@@ -63,7 +66,7 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 	if (FAILED(ADsOpenObject(sPath.c_str(), nullptr, nullptr, ADS_SECURE_AUTHENTICATION,
 		IID_IDirectorySearch, (void**)&oSearch)))
 	{
-		Print(L"ERROR: Could not establish search for domain '{}'", sSubArgs.at(0));
+		Print(L"ERROR: Could not establish search for domain '{}'", sDomain);
 		std::exit(-1);
 	}
 
@@ -76,7 +79,7 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 	// set the search preference.
 	if (FAILED(oSearch->SetSearchPreference(&SearchPref, 1)))
 	{
-		Print(L"ERROR: Could not set search preference for domain '{}'", sSubArgs.at(0));
+		Print(L"ERROR: Could not set search preference for domain '{}'", sDomain);
 		std::exit(-1);
 
 	}
@@ -90,12 +93,13 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 	ADS_SEARCH_HANDLE hSearch;
 	if (FAILED(oSearch->ExecuteSearch(sSearchFilter, (LPWSTR*)sAttributes, _countof(sAttributes), &hSearch)))
 	{
-		Print(L"ERROR: Could not execute search for domain '{}'", sSubArgs.at(0));
+		Print(L"ERROR: Could not execute search for domain '{}'", sDomain);
 		std::exit(-1);
 	}
 
 	// enumerate results
-	for (HRESULT hResult = oSearch->GetFirstRow(hSearch); hResult == S_OK; hResult = oSearch->GetNextRow(hSearch))
+	HRESULT hResult = oSearch->GetFirstRow(hSearch);
+	for (; hResult == S_OK; hResult = oSearch->GetNextRow(hSearch))
 	{
 		// get the data from the column
 		std::wstring sHostName;
@@ -128,7 +132,7 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 			bool bMatchSite = false;
 			if (DsAddressToSiteNames(sDomainController.c_str(), 1, tAddressArray, &sSiteName) == NO_ERROR)
 			{
-				if ((*&sSiteName)[0] != nullptr) bMatchSite = std::regex_match(std::wstring((*&sSiteName)[0]), std::wregex(sSiteArgs.at(0)));
+				if (*sSiteName && (*sSiteName)[0]) bMatchSite = std::regex_match((*sSiteName)[0], oSite);
 			}
 
 			// cleanup
@@ -140,13 +144,13 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 
 		// add the server to our list
 		oArgList.emplace(L"/SharePaths");
-		oArgList.push(sHostName + ((sSubArgs.size() == 2) ? (L":" + sSubArgs.at(1)) : L""));
+		oArgList.push(sHostName + (sOptions.empty() ? L"" : L":" + sOptions));
 	}
 
 	// close search handle
-	if (FAILED(oSearch->CloseSearchHandle(hSearch)))
+	if (FAILED(oSearch->CloseSearchHandle(hSearch)) || hResult != S_ADS_NOMORE_ROWS)
 	{
-		Print(L"ERROR: Could not close search for domain '{}'", sSubArgs.at(0));
+		Print(L"ERROR: Could not complete search for domain '{}'", sDomain);
 		std::exit(-1);
 	}
 };

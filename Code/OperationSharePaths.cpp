@@ -13,51 +13,30 @@
 OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList);
+	const auto [sServer, sOptions] = PatternArgument(oArgList, false);
 
 	// if extra arguments are specified, parse them
 	bool bDoDeDupe = true;
 	bool bStopOnErrors = false;
 	bool bAdminOnly = false;
 	bool bHiddenIncluded = false;
-	std::wregex oMatchRegex = std::wregex(L".*");
-	std::wregex oNoMatchRegex = std::wregex(L":");
-	if (sSubArgs.size() == 2)
+	std::wregex oMatchRegex(L".*");
+	std::wregex oNoMatchRegex(L":");
+	if (!sOptions.empty())
 	{
-		// further split the second arg into a command delimited list
-		std::vector<std::wstring> oShareArgs = SplitArgs(sSubArgs.at(1), L',');
-
-		// enumerate list 
-		for (auto& oShareArg : oShareArgs)
+		for (const auto& oShareArg : SplitArgs(sOptions, L','))
 		{
-			// check to see if a match parameter was passed
-			constexpr WCHAR sMatchArg[] = L"MATCH=";
-			constexpr WCHAR sNoMatchArg[] = L"NOMATCH=";
-			if (_wcsnicmp(oShareArg.c_str(), sMatchArg, _countof(sMatchArg) - 1) == 0 ||
-				_wcsnicmp(oShareArg.c_str(), sNoMatchArg, _countof(sNoMatchArg) - 1) == 0)
+			// split only at the first equals sign to preserve the regular expression
+			const bool bMatch = _wcsnicmp(oShareArg.c_str(), L"MATCH=", 6) == 0;
+			if (bMatch || _wcsnicmp(oShareArg.c_str(), L"NOMATCH=", 8) == 0)
 			{
-				// split the NOMATCH/MATCH= sub parameter to get the regular expression part
-				std::vector<std::wstring> oMatchArgs = SplitArgs(oShareArg, L'=');
-
-				// verify a regular expression was actually specified
-				if (oMatchArgs.size() != 2)
+				const auto sPattern = oShareArg.substr(oShareArg.find(L'=') + 1);
+				if (sPattern.empty())
 				{
-					Print(L"ERROR: No regular expression specified for parameter '{}'", sSubArgs.at(0));
+					Print(L"ERROR: No regular expression specified for parameter '{}'", sCommand);
 					std::exit(-1);
 				}
-
-				try
-				{
-					// parse the regular expression
-					((_wcsnicmp(oShareArg.c_str(), sMatchArg, _countof(sMatchArg) - 1) == 0) ? oMatchRegex : oNoMatchRegex) =
-						std::wregex(oMatchArgs.at(1), std::regex_constants::icase);
-				}
-				catch (std::exception &)
-				{
-					// regular expression could not be parsed
-					Print(L"ERROR: Invalid regular expression '{}'", oMatchArgs.at(1));
-					std::exit(-1);
-				}
+				(bMatch ? oMatchRegex : oNoMatchRegex) = CompileRegex(sPattern, sCommand);
 			}
 			else if (_wcsicmp(oShareArg.c_str(), L"INCLUDEHIDDEN") == 0)
 			{
@@ -93,14 +72,16 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 		DWORD iTotalEntries = 0;
 
 		// enumerate file share
-		iReturn = NetShareEnum(const_cast<LPWSTR>(sSubArgs.at(0).c_str()), 2, reinterpret_cast<LPBYTE*>(&tInfo),
+		iReturn = NetShareEnum(const_cast<LPWSTR>(sServer.c_str()), 2, reinterpret_cast<LPBYTE*>(&tInfo),
 			MAX_PREFERRED_LENGTH, &iEntries, &iTotalEntries, &hResumeHandle);
 
 		// check for unknown error
 		if (iReturn != ERROR_SUCCESS && iReturn != ERROR_MORE_DATA)
 		{
-			Print(L"ERROR: Could not enumerate shares on '{}'", sSubArgs.at(0));
-			if (bStopOnErrors) std::exit(-1); else return;
+			Print(L"ERROR: Could not enumerate shares on '{}'", sServer);
+			InputOutput::HadErrors() = true;
+			if (bStopOnErrors) std::exit(-1);
+			return;
 		}
 
 		// process entries
@@ -109,13 +90,11 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 			// skip non-disk shares (e.g, printers)
 			if ((tInfo[iEntry].shi2_type & STYPE_MASK) != STYPE_DISKTREE) continue;
 
-			// skip administrative share unless admin command was specified
-			if (bAdminOnly && !CheckBitSet(tInfo[iEntry].shi2_type, STYPE_SPECIAL) ||
-				!bAdminOnly && CheckBitSet(tInfo[iEntry].shi2_type, STYPE_SPECIAL)) continue;
-
-			// skip hidden shares unless hidden command was specified
-			const WCHAR * cEnd = (wcsrchr(tInfo[iEntry].shi2_netname, '$'));
-			if (!bAdminOnly && !bHiddenIncluded && (cEnd != nullptr && *(cEnd + 1) == '\0')) continue;
+			// only usable disk shares matching the requested visibility are eligible
+			const auto& tShare = tInfo[iEntry];
+			if (!tShare.shi2_netname || !*tShare.shi2_netname || !tShare.shi2_path || !*tShare.shi2_path) continue;
+			if (bAdminOnly != CheckBitSet(tShare.shi2_type, STYPE_SPECIAL)) continue;
+			if (!bAdminOnly && !bHiddenIncluded && std::wstring_view(tShare.shi2_netname).ends_with(L'$')) continue;
 
 			// add a trailing path if the path does not have one
 			std::wstring sLocalPath = tInfo[iEntry].shi2_path;
@@ -149,14 +128,14 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 				(oPathOuter->second != oPathInner->second || oPathInner->first < oPathOuter->first))
 			{
 				Print(L"NOTE: Share '{}' is included in '{}' on '{}'; skipping",
-					oPathOuter->first, oPathInner->first, sSubArgs.at(0));
+					oPathOuter->first, oPathInner->first, sServer);
 				bAddToPathList = false;
 				break;
 			}
 		}
 
 		// add it the resultant array if not found in another path
-		const std::wstring sPathToAdd = L"\\\\" + sSubArgs.at(0) + L"\\" + oPathOuter->first;
+		const std::wstring sPathToAdd = L"\\\\" + sServer + L"\\" + oPathOuter->first;
 		if (bAddToPathList && std::ranges::find(InputOutput::ScanPaths(), sPathToAdd) == InputOutput::ScanPaths().end())
 		{
 			InputOutput::ScanPaths().push_back(sPathToAdd);

@@ -4,9 +4,6 @@
 
 class OperationDomainPaths final : public Operation
 {
-
-	static std::wstring GetCommandSite() { return L"DomainPathsWithSite"; }
-
 public:
 
 	// constructors
