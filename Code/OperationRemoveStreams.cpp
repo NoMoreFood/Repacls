@@ -1,37 +1,12 @@
-#define UMDF_USING_NTSTATUS
-#include <ntstatus.h>
-
 #include "OperationRemoveStreams.h"
 #include "InputOutput.h"
 #include "Helpers.h"
 
 OperationRemoveStreams::OperationRemoveStreams(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
-	// load function pointer to query file information
-	const HMODULE hModule = GetModuleHandle(L"ntdll.dll");
-	if (hModule == nullptr || (NtQueryInformationFile = (decltype(NtQueryInformationFile)) 
-		GetProcAddress(hModule, "NtQueryInformationFile")) == nullptr)
-	{
-		Print(L"ERROR: Unable to obtain function pointer in parameter '{}'.", GetCommand());
-		std::exit(-1);
-	}
-
-	try
-	{
-		// read and compile the regular expression
-		std::wstring sStreamRegex = L".*";
-		if (_wcsicmp(sCommand.c_str(), GetCommandByName().c_str()) == 0)
-		{
-			sStreamRegex = ProcessAndCheckArgs(1, oArgList).at(0);
-		}
-
-		tRegex = std::wregex(sStreamRegex, std::wregex::icase | std::wregex::optimize);
-	}
-	catch (const std::regex_error&)
-	{
-		Print(L"ERROR: Invalid regular expression specified for parameter '{}'.", GetCommandByName());
-		std::exit(-1);
-	}
+	// match the full stream name, including the type suffix
+	const bool bByName = sCommand == L"RemoveStreamsByName";
+	tRegex = CompileRegex(bByName ? NextArgument(oArgList) : L".*", sCommand);
 
 	// only flag this to apply to the core object with the file name
 	AppliesToObject = true;
@@ -46,32 +21,29 @@ void OperationRemoveStreams::ProcessObjectAction(ObjectEntry& tObjectEntry)
 		nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
 	if (hFile == INVALID_HANDLE_VALUE)
 	{
-		InputOutput::AddError(L"Unable open file for stream deletion.");
+		InputOutput::AddError(L"Unable to open file for stream deletion.");
 		return;
 	}
 
-	// loop until we can fill the stream into a buffer
-	IO_STATUS_BLOCK tIOStatus = {};
-	NTSTATUS iStatus;
-	thread_local std::vector<BYTE> sInfoBuffer(16 * 1024, 0);
-	for (iStatus = STATUS_BUFFER_OVERFLOW; iStatus == STATUS_BUFFER_OVERFLOW;
-		sInfoBuffer.resize(sInfoBuffer.size() * 2, 0))
+	// grow the reusable buffer only when the stream list does not fit
+	thread_local std::vector<BYTE> sInfoBuffer(16 * 1024);
+	while (!GetFileInformationByHandleEx(hFile, FileStreamInfo, sInfoBuffer.data(),
+		static_cast<DWORD>(sInfoBuffer.size())))
 	{
-		iStatus = NtQueryInformationFile(hFile, &tIOStatus, sInfoBuffer.data(), static_cast<ULONG>(sInfoBuffer.size()), FileStreamInformation);
-		if (iStatus == STATUS_SUCCESS) break;
+		const DWORD iError = GetLastError();
+		if (iError == ERROR_HANDLE_EOF) return;
+		if ((iError != ERROR_MORE_DATA && iError != ERROR_INSUFFICIENT_BUFFER) || sInfoBuffer.size() > MAXDWORD / 2)
+		{
+			InputOutput::AddError(L"Unable to enumerate file streams.");
+			return;
+		}
+		sInfoBuffer.resize(sInfoBuffer.size() * 2);
 	}
 
-	// cleanup and verify we got the data we needed
-	if (iStatus != STATUS_SUCCESS)
-	{
-		InputOutput::AddError(L"Unable to enumerate file streams.");
-		return;
-	}
-	if (tIOStatus.Information == 0) return;
-
-	// Loop for all streams
-	for (PFILE_STREAM_INFORMATION pStreamInfo = reinterpret_cast<PFILE_STREAM_INFORMATION>(sInfoBuffer.data()); pStreamInfo->StreamNameLength != 0;
-		pStreamInfo = reinterpret_cast<PFILE_STREAM_INFORMATION>(reinterpret_cast<LPBYTE>(pStreamInfo) + pStreamInfo->NextEntryOffset))
+	// iterate over the returned stream records
+	for (auto pStreamInfo = reinterpret_cast<FILE_STREAM_INFO*>(sInfoBuffer.data()); pStreamInfo->StreamNameLength;
+		pStreamInfo = reinterpret_cast<FILE_STREAM_INFO*>(reinterpret_cast<BYTE*>(pStreamInfo) +
+			pStreamInfo->NextEntryOffset))
 	{
 		// skip main data stream
 		constexpr WCHAR sData[] = L"::$DATA";
@@ -111,7 +83,7 @@ void OperationRemoveStreams::ProcessObjectAction(ObjectEntry& tObjectEntry)
 			}
 			else
 			{
-				InputOutput::AddError(L"Unable delete stream: " + sStream + L" (" + std::to_wstring(iDeleteError) + L")");
+				InputOutput::AddError(L"Unable to delete stream: " + sStream + L" (" + std::to_wstring(iDeleteError) + L")");
 			}
 		}
 		// break if no next stream

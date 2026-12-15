@@ -228,6 +228,11 @@ try {
         [IO.File]::GetAttributes($streamFile) -eq $streamAttributes) 'Stream deletion preserves other streams and attributes'
     [IO.File]::SetAttributes($streamFile, [IO.FileAttributes]::Normal)
 
+    # A colon in a stream filter must not turn it into a wildcard.
+    $result = Invoke-Repacls '/Path' $streamFile '/RemoveStreamsByName' '.*:missing:.*'
+    Assert-That ($result.ExitCode -eq 0 -and [IO.File]::ReadAllText($streamFile + ':keep') -eq 'retained data') `
+        'A colon-delimited stream expression cannot delete unrelated streams'
+
     # Parsing invalid permissions must not apply the valid prefix to an actual file.
     $before = (Get-Acl -LiteralPath $textFile).Sddl
     foreach ($permissions in @('(R)garbage', '(R)(W', '(R) (W)')) {
