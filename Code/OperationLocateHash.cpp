@@ -9,62 +9,17 @@
 
 OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sReportFile = ProcessAndCheckArgs(1, oArgList, L"\\0");
-	const std::vector<std::wstring> sMatchAndArgs = ProcessAndCheckArgs(2, oArgList);
-
-	// fetch params
-	HANDLE hFile = CreateFile(sReportFile.at(0).c_str(), GENERIC_WRITE,
-		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-
-	// see if names could be resolved
-	if (hFile == INVALID_HANDLE_VALUE)
-	{
-		// complain
-		Print(L"ERROR: Could not create file '{}' specified for parameter '{}'.", sReportFile.at(0), GetCommand());
-		std::exit(-1);
-	}
-
-	// register the file handle
-	hReportFile = RegisterFileHandle(hFile, GetCommand());
-
-	// if this is the first handle using this file, write out a header
-	if (hFile == hReportFile)
-	{
-		// write out the file type marker
-		constexpr BYTE hHeader[] = { 0xEF,0xBB,0xBF };
-		DWORD iBytes = 0;
-		if (WriteFile(hFile, &hHeader, _countof(hHeader), &iBytes, nullptr) == 0)
-		{
-			Print(L"ERROR: Could not write out file type marker '{}'.", GetCommand());
-			std::exit(-1);
-		}
-
-		// write out the header
-		if (WriteToFile(OutToCsv(L"Path", L"Creation Time", L"Modified Time",
-			L"Size", L"Attributes", L"Hash"), hReportFile) == 0)
-		{
-			Print(L"ERROR: Could not write header to report file for parameter '{}'.", GetCommand());
-			std::exit(-1);
-		}
-	}
-
-	// only flag this to apply to the core object with the file name
-	AppliesToObject = true;
-
-	// compile the regular expression
-	try
-	{
-		tRegex = std::wregex(sMatchAndArgs.at(0), std::wregex::icase | std::wregex::optimize);
-	}
-	catch (const std::regex_error &)
-	{
-		Print(L"ERROR: Invalid regular expression '{}' specified for parameter '{}'.", sMatchAndArgs.at(0), GetCommand());
-		std::exit(-1);
-	}
+	// validate the filters before opening the report
+	const auto sPath = NextArgument(oArgList);
+	const auto [sFile, sFilter] = PatternArgument(oArgList);
+	tRegex = CompileRegex(sFile, sCommand);
+	const auto iColon = sFilter.find(L':');
+	const auto sHash = sFilter.substr(0, iColon);
+	if (iColon != std::wstring::npos)
+		iSizeToMatch = ParseNumber(sFilter.substr(iColon + 1), sCommand);
 
 	// determine hash algorithm based on hash string length
-	const size_t iHashStringLength = sMatchAndArgs.at(1).size();
+	const size_t iHashStringLength = sHash.size();
 	static const std::map<size_t, LPCWSTR> hashAlgorithms = {
 		{ 32, BCRYPT_MD5_ALGORITHM },
 		{ 40, BCRYPT_SHA1_ALGORITHM },
@@ -75,7 +30,7 @@ OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, co
 	const auto hashAlg = hashAlgorithms.find(iHashStringLength);
 	if (hashAlg == hashAlgorithms.end())
 	{
-		Print(L"ERROR: Invalid hash '{}' specified for parameter '{}'.", sMatchAndArgs.at(1), GetCommand());
+		Print(L"ERROR: Invalid hash '{}' specified for parameter '{}'.", sHash, sCommand);
 		std::exit(-1);
 	}
 
@@ -90,20 +45,20 @@ OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, co
 	}
 
 	// determine hash to match
+	sHashText = sHash;
+	std::ranges::transform(sHashText, sHashText.begin(), towlower);
 	aHashToMatch.resize(iHashLength);
 	DWORD iBytesRead = iHashLength;
-	if (CryptStringToBinary(sMatchAndArgs.at(1).c_str(), static_cast<DWORD>(sMatchAndArgs.at(1).size()),
+	if (CryptStringToBinary(sHash.c_str(), static_cast<DWORD>(sHash.size()),
 		CRYPT_STRING_HEX_ANY, aHashToMatch.data(), &iBytesRead, nullptr, nullptr) == FALSE || iBytesRead != (DWORD)iHashLength)
 	{
-		Print(L"ERROR: Invalid hash '{}' specified for parameter '{}'.", sMatchAndArgs.at(1), GetCommand());
+		Print(L"ERROR: Invalid hash '{}' specified for parameter '{}'.", sHash, sCommand);
 		std::exit(-1);
 	}
 
-	// record specific size if specified
-	if (sMatchAndArgs.size() > 2)
-	{
-		iSizeToMatch = _wtoll(sMatchAndArgs.at(2).c_str());
-	}
+	hReportFile = OpenReport(sPath, sCommand, OutToCsv(L"Path", L"Creation Time", L"Modified Time",
+		L"Size", L"Attributes", L"Hash"));
+	AppliesToObject = true;
 }
 
 OperationLocateHash::~OperationLocateHash()
@@ -138,7 +93,7 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 		if (BCryptCreateHash(hAlgHandle, &tHashHandle, nullptr, 0, nullptr, 0, BCRYPT_HASH_REUSABLE_FLAG) != 0)
 		{
 			InputOutput::AddError(L"Could not setup per-thread hashing environment.");
-			std::exit(-1);
+			return;
 		}
 	}
 	tHash.resize(iHashLength);
@@ -163,8 +118,9 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 	// complete hash data
 	if (BCryptFinishHash(tHashHandle, tHash.data(), iHashLength, 0) != 0)
 	{
+		tHashHandle.Release();
 		InputOutput::AddError(L"Could not finalize file data for hashing.");
-		std::exit(-1);
+		return;
 	}
 
 	// file read failed
@@ -174,17 +130,8 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 		return;
 	}
 
-	// skip if a hash was specified and there is no match
-	if (!aHashToMatch.empty() && memcmp(aHashToMatch.data(), tHash.data(), iHashLength) != 0)
-	{
-		return;
-	}
-
-	// convert to hex string
-	DWORD iHashStringLength = iHashLength * 2 + 1;
-	std::vector<WCHAR> sHash(iHashStringLength);
-	CryptBinaryToStringW(tHash.data(), iHashLength, CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF,
-		sHash.data(), &iHashStringLength);
+	// the validated search digest is the result for every match
+	if (aHashToMatch != tHash) return;
 
 	// get common file attributes
 	const std::wstring sSize = FileSizeToString(tObjectEntry.FileSize);
@@ -194,7 +141,7 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 
 	// write output to file
 	if (WriteToFile(OutToCsv(tObjectEntry.Name, sCreationTime, sModifiedTime,
-		sSize, sAttributes, sHash.data()), hReportFile) == 0)
+		sSize, sAttributes, sHashText), hReportFile) == 0)
 	{
 		InputOutput::AddError(L"Unable to write information to report file.");
 	}

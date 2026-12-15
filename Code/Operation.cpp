@@ -45,6 +45,7 @@
 #include "Helpers.h"
 
 #include <regex>
+#include <cerrno>
 
 template<typename T>
 static std::unique_ptr<Operation> CreateOperation(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
@@ -353,4 +354,41 @@ std::wstring Operation::NextArgument(std::queue<std::wstring>& oArgList)
 	auto sValue = std::move(oArgList.front());
 	oArgList.pop();
 	return sValue;
+}
+
+std::pair<std::wstring, std::wstring> Operation::PatternArgument(std::queue<std::wstring>& oArgList,
+	bool bRequireSuffix)
+{
+	// a colon in a character class, escape or noncapturing group belongs to the pattern
+	auto sValue = NextArgument(oArgList);
+	bool bInClass = false;
+	for (size_t i = 0; i < sValue.size(); ++i)
+	{
+		if (sValue[i] == L'\\') ++i;
+		else if (sValue[i] == L'[') bInClass = true;
+		else if (sValue[i] == L']') bInClass = false;
+		else if (sValue[i] == L':' && !bInClass && !(i >= 2 && sValue[i - 2] == L'(' && sValue[i - 1] == L'?'))
+		{
+			if (i && i + 1 < sValue.size()) return { sValue.substr(0, i), sValue.substr(i + 1) };
+			bRequireSuffix = true;
+			break;
+		}
+	}
+	if (!bRequireSuffix) return { std::move(sValue), {} };
+	Print(L"ERROR: Missing or invalid pattern parameter.");
+	std::exit(-1);
+}
+
+LONGLONG Operation::ParseNumber(const std::wstring& sValue, const std::wstring& sCommand, LONGLONG iMax)
+{
+	// require a complete decimal number within the supported range
+	errno = 0;
+	const auto iValue = std::wcstoll(sValue.c_str(), nullptr, 10);
+	if (sValue.empty() || sValue.find_first_not_of(L"0123456789") != std::wstring::npos ||
+		errno == ERANGE || iValue > iMax)
+	{
+		Print(L"ERROR: Invalid number '{}' specified for parameter '{}'.", sValue, sCommand);
+		std::exit(-1);
+	}
+	return iValue;
 }

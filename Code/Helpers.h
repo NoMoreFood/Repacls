@@ -17,7 +17,9 @@ std::wstring GetDomainNameFromSid(PSID tSid);
 std::wstring GenerateAccessMask(DWORD iCurrentMask);
 std::wstring GenerateInheritanceFlags(DWORD iCurrentFlags);
 void ReadInputFile(const std::wstring& sPath, const std::function<void(const std::wstring&)>& ProcessLine);
-HANDLE RegisterFileHandle(HANDLE hFile, const std::wstring & sOperation);
+HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, const std::wstring& sHeader);
+std::wregex CompileRegex(const std::wstring& sPattern, const std::wstring& sCommand,
+	std::wregex::flag_type iFlags = std::wregex::icase | std::wregex::optimize);
 std::wstring GetAntivirusStateDescription();
 std::wstring FileTimeToString(FILETIME tFileTime);
 std::wstring FileSizeToString(LARGE_INTEGER iFileSize);

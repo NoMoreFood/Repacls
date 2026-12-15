@@ -7,8 +7,6 @@
 class OperationLocateShortcut final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"LocateShortcut"; }
-
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;
 	std::wregex tRegexTarget;

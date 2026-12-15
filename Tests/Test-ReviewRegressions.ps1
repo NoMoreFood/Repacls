@@ -45,6 +45,23 @@ try {
             $rows[$index].'Line Number' -eq ($index + 1)) "CSV preserves line $($index + 1) exactly"
     }
 
+    # Delimiters inside a pattern are part of the filter.
+    $colonFile = Join-Path $testRoot 'colon.txt'
+    [IO.File]::WriteAllLines($colonFile, @('port:one', 'port:two'))
+    $result = Invoke-Repacls '/Path' $colonFile '/LocateText' $textReport '(?:colon|other)\.txt:^port:one$'
+    $rows = @(Import-Csv -LiteralPath $textReport)
+    Assert-That ($result.ExitCode -eq 0 -and $rows.Count -eq 1 -and $rows[0].'Matched Line' -ceq 'port:one') `
+        'LocateText preserves colons in both expressions'
+
+    # A bad filter must leave existing data intact.
+    $saved = [IO.File]::ReadAllText($textReport)
+    foreach ($filter in @(@('/Locate', '['), @('/LocateHash', '.*:bad'), @('/LocateText', '.*:['),
+            @('/Report', '.*:bad'), @('/LocateShortcut', '['))) {
+        $result = Invoke-Repacls '/Path' $textFile $filter[0] $textReport $filter[1]
+        Assert-That ($result.ExitCode -ne 0 -and [IO.File]::ReadAllText($textReport) -ceq $saved) `
+            "$($filter[0]) preserves the report when the filter is invalid"
+    }
+
     # Repeated commands share one report and initialize it only once.
     $sharedReport = Join-Path $testRoot 'shared.csv'
     [IO.File]::WriteAllText($sharedReport, 'stale report content')
@@ -61,12 +78,37 @@ try {
         @($rows | Where-Object { $_.Path -match '\\b\.log$' }).Count -eq 1) `
         'Shared reports retain both command results'
 
+    # The same file can have distinct directory entries.
+    $aliasPath = Join-Path $testRoot 'alias.csv'
+    New-Item -ItemType HardLink -Path $aliasPath -Target $sharedReport | Out-Null
+    $result = Invoke-Repacls '/Path' $fixtures '/Locate' $sharedReport '.*\.txt' '/Locate' $aliasPath '.*\.log'
+    Assert-That ($result.ExitCode -eq 0 -and @(Import-Csv -LiteralPath $sharedReport).Count -eq 2) `
+        'Hard-linked report names retain both rows'
+
+    # Named streams share an NTFS file ID but must receive independent reports.
+    $result = Invoke-Repacls '/Path' $fixtures '/Locate' "$($sharedReport):text" '.*\.txt' `
+        '/Locate' "$($sharedReport):logs" '.*\.log'
+    $textRows = @(Get-Content -LiteralPath $sharedReport -Stream text | ConvertFrom-Csv)
+    $logRows = @(Get-Content -LiteralPath $sharedReport -Stream logs | ConvertFrom-Csv)
+    Assert-That ($result.ExitCode -eq 0 -and $textRows.Count -eq 1 -and $textRows[0].Path.EndsWith('a.txt') -and
+        $logRows.Count -eq 1 -and $logRows[0].Path.EndsWith('b.log')) 'Separate named streams retain their own rows'
+
     # Different report schemas are rejected without truncating the first header.
     $result = Invoke-Repacls '/Path' $textFile '/Locate' $sharedReport '.*' `
         '/LocateText' $sharedReport '.*:alpha' '/Threads' '1'
     Assert-That ($result.ExitCode -ne 0 -and $result.Output -match 'mismatching') 'Incompatible report reuse fails'
     Assert-That ((Get-Content -LiteralPath $sharedReport -First 1) -match 'Creation Time') `
         'Rejected reuse preserves the first report'
+
+    # Account searches work identically for identities and explicit ACL entries.
+    $report = Join-Path $testRoot 'owner.csv'
+    $owner = (Get-Acl -LiteralPath $textFile).Owner
+    $ownerPattern = [regex]::Escape(($owner -split '\\')[-1])
+    $result = Invoke-Repacls '/Path' $textFile '/Report' $report ("${ownerPattern}:OWNER")
+    $rows = @(Import-Csv -LiteralPath $report)
+    Assert-That ($result.ExitCode -eq 0 -and $rows.Count -eq 1 -and
+        $rows[0].'Account Name' -eq $owner -and $rows[0].'Descriptor Part' -eq 'OWNER' -and
+        $rows[0].'Object Type' -eq 'Leaf') 'Partial owner searches return a complete report row'
 
     # Every digest must work together, including returning to an earlier algorithm.
     $hashReport = Join-Path $testRoot 'hashes.csv'
@@ -84,6 +126,12 @@ try {
     for ($index = 0; $index -lt $expectedHashes.Count; $index++) {
         Assert-That ($rows[$index].Hash -eq $expectedHashes[$index]) `
             "Hash result $($index + 1) matches Windows hashing"
+    }
+
+    foreach ($size in @('-1', '10bytes', '9223372036854775808', '1:extra')) {
+        $result = Invoke-Repacls '/Path' $textFile '/LocateHash' $hashReport ".*:$($expectedHashes[0]):$size"
+        Assert-That ($result.ExitCode -ne 0 -and @(Import-Csv -LiteralPath $hashReport).Count -eq 6) `
+            "Reject invalid hash size $size without replacing the report"
     }
 
     # Filter protected child files and directories without hiding single-attribute files.
@@ -131,14 +179,15 @@ try {
     # Decode long lines and supplementary Unicode characters across input chunk boundaries.
     foreach ($encoding in @([Text.UTF8Encoding]::new($true), [Text.UnicodeEncoding]::new($false, $true))) {
         $boundaryFile = Join-Path $testRoot 'boundary.txt'
-        $boundaryLines = @('alpha ' + ('x' * 65523) + 'é😀', 'alpha second', 'alpha final')
+        $boundaryLines = @(('alpha ' + ('x' * 65523) + 'é😀'), 'alpha second', 'alpha final')
         [IO.File]::WriteAllText($boundaryFile, ($boundaryLines -join "`r`n"), $encoding)
         $result = Invoke-Repacls '/Path' $boundaryFile '/LocateText' $textReport '.*:alpha' '/Threads' '1'
         $rows = @(Import-Csv -LiteralPath $textReport)
         Assert-That ($result.ExitCode -eq 0 -and $rows.Count -eq $boundaryLines.Count) `
             "Text search handles chunk boundaries with $($encoding.WebName)"
         for ($index = 0; $index -lt $rows.Count; $index++) {
-            Assert-That ($rows[$index].'Matched Line' -ceq $boundaryLines[$index]) `
+            Assert-That ($rows[$index].'Matched Line' -ceq $boundaryLines[$index] -and
+                $rows[$index].'Line Number' -eq ($index + 1)) `
                 "Preserve $($encoding.WebName) line $($index + 1)"
         }
     }

@@ -271,55 +271,60 @@ void ReadInputFile(const std::wstring& sPath, const std::function<void(const std
 	if (fFile.bad() || !fFile.eof()) ReadError();
 }
 
-HANDLE RegisterFileHandle(HANDLE hFile, const std::wstring& sOperation)
+std::wregex CompileRegex(const std::wstring& sPattern, const std::wstring& sCommand, std::wregex::flag_type iFlags)
 {
-	// lookup do a reverse lookup on file name
-	static std::map<std::wstring, std::pair<HANDLE, std::wstring>> oFileLookup;
-
-	// do a reverse lookup on the file name
-	const auto iSize = static_cast<size_t>(GetFinalPathNameByHandle(hFile, nullptr, 0, VOLUME_NAME_NT));
-
-	// create a string that can accommodate that size (plus null terminating character)
-	std::wstring sPath;
-	sPath.resize(iSize + 1);
-
-	// get the full name
-	if (GetFinalPathNameByHandle(hFile, (LPWSTR)sPath.data(), static_cast<DWORD>(sPath.capacity()),
-		FILE_NAME_NORMALIZED | VOLUME_NAME_NT) == 0)
+	try
 	{
-		Print(L"ERROR: The true path to the specified file could not be determined.");
+		return std::wregex(sPattern, iFlags);
+	}
+	catch (const std::regex_error&)
+	{
+		Print(L"ERROR: Invalid regular expression '{}' specified for parameter '{}'.", sPattern, sCommand);
+		std::exit(-1);
+	}
+}
+
+HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, const std::wstring& sHeader)
+{
+	// match aliases by volume and file ID before truncating a report
+	using FileKey = std::tuple<DWORD, DWORD, DWORD, std::wstring>;
+	static std::map<FileKey, std::pair<SmartPointer<HANDLE>, std::wstring>> oReports;
+	SmartPointer<HANDLE> hFile(CloseHandle, CreateFile(sPath.c_str(), GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+	BY_HANDLE_FILE_INFORMATION tInfo{};
+	if (!hFile.IsValid() || !GetFileInformationByHandle(hFile, &tInfo))
+	{
+		Print(L"ERROR: Could not open report file '{}' for parameter '{}'.", sPath, sOperation);
 		std::exit(-1);
 	}
 
-	// resize string back to actual size to remove null terminating character from string data
-	sPath.resize(iSize);
+	// named streams on the same file have identical file IDs but independent contents
+	const auto iName = sPath.find_last_of(L"\\/") + 1;
+	const bool bDriveRelative = !iName && sPath.size() > 1 && sPath[1] == L':';
+	const auto iStream = sPath.find(L':', bDriveRelative ? 2 : iName);
+	std::wstring sStream;
+	if (iStream != std::wstring::npos)
+	{
+		sStream = sPath.substr(iStream + 1);
+		sStream = sStream.substr(0, sStream.find(L':'));
+		ConvertToUpper(sStream);
+	}
+	const FileKey oKey{ tInfo.dwVolumeSerialNumber, tInfo.nFileIndexHigh, tInfo.nFileIndexLow, sStream };
+	const auto [oReport, bNew] = oReports.try_emplace(oKey, std::move(hFile), sOperation);
+	if (oReport->second.second != sOperation)
+	{
+		Print(L"ERROR: The same file was used in mismatching report operations.");
+		std::exit(-1);
+	}
 
-	// if the handle already exists, then use that one if the parameters match
-	const auto oFile = oFileLookup.find(sPath);
-	if (oFile != oFileLookup.end())
+	// use one synchronous handle and write the UTF-8 marker and header only once
+	const HANDLE hReport = oReport->second.first;
+	if (bNew && (!SetEndOfFile(hReport) || !WriteToFile(L"\uFEFF" + sHeader, hReport)))
 	{
-		if (oFile->second.second == sOperation)
-		{
-			CloseHandle(hFile);
-			return oFile->second.first;
-		}
-		else
-		{
-			Print(L"ERROR: The same file was used in mismatching read/write operations.");
-			std::exit(-1);
-		}
+		Print(L"ERROR: Could not initialize report file for parameter '{}'.", sOperation);
+		std::exit(-1);
 	}
-	else
-	{
-		// truncate only after ruling out a shared or incompatible report handle
-		if (SetEndOfFile(hFile) == 0)
-		{
-			Print(L"ERROR: Could not initialize report file for parameter '{}'.", sOperation);
-			std::exit(-1);
-		}
-		oFileLookup[sPath] = std::make_pair(hFile, sOperation);
-		return hFile;
-	}
+	return hReport;
 }
 
 std::wstring GetAntivirusStateDescription()

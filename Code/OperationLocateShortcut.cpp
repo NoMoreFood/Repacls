@@ -7,60 +7,13 @@
 
 OperationLocateShortcut::OperationLocateShortcut(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
-	// exit if there are not enough arguments to parse
-	std::vector<std::wstring> sReportFile = ProcessAndCheckArgs(1, oArgList, L"\\0");
-	std::vector<std::wstring> sMatchAndArgs = ProcessAndCheckArgs(1, oArgList, L"\\0");
-
-	// fetch params
-	HANDLE hFile = CreateFile(sReportFile.at(0).c_str(), GENERIC_WRITE,
-		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-
-	// see if names could be resolved
-	if (hFile == INVALID_HANDLE_VALUE)
-	{
-		// complain
-		Print(L"ERROR: Could not create file '{}' specified for parameter '{}'.", sReportFile.at(0), GetCommand());
-		std::exit(-1);
-	}
-
-	// register the file handle
-	hReportFile = RegisterFileHandle(hFile, GetCommand());
-
-	// if this is the first handle using this file, write out a header
-	if (hFile == hReportFile)
-	{
-		// write out the file type marker
-		constexpr BYTE hHeader[] = { 0xEF,0xBB,0xBF };
-		DWORD iBytes = 0;
-		if (WriteFile(hFile, &hHeader, _countof(hHeader), &iBytes, nullptr) == 0)
-		{
-			Print(L"ERROR: Could not write out file type marker '{}'.", GetCommand());
-			std::exit(-1);
-		}
-
-		// write out the header
-		if (WriteToFile(OutToCsv(L"Path", L"Creation Time", L"Modified Time",
-			L"Size", L"Attributes", L"Target Path", L"Working Directory"), hReportFile) == 0)
-		{
-			Print(L"ERROR: Could not write header to report file for parameter '{}'.", GetCommand());
-			std::exit(-1);
-		}
-	}
-
-	// only flag this to apply to the core object with the file name
+	// validate the filters before opening the report
+	const auto sPath = NextArgument(oArgList);
+	tRegexTarget = CompileRegex(NextArgument(oArgList), sCommand);
+	tRegexLink = std::wregex(L".*\\.lnk", std::wregex::icase | std::wregex::optimize);
+	hReportFile = OpenReport(sPath, sCommand, OutToCsv(L"Path", L"Creation Time", L"Modified Time",
+		L"Size", L"Attributes", L"Target Path", L"Working Directory"));
 	AppliesToObject = true;
-
-	// compile the regular expression
-	try
-	{
-		tRegexTarget = std::wregex(sMatchAndArgs.at(0), std::wregex::icase | std::wregex::optimize);
-		tRegexLink = std::wregex(L".*\\.lnk", std::wregex::icase | std::wregex::optimize);
-	}
-	catch (const std::regex_error&)
-	{
-		Print(L"ERROR: Invalid regular expression '{}' specified for parameter '{}'.", sMatchAndArgs.at(0), GetCommand());
-		std::exit(-1);
-	}
 }
 
 void OperationLocateShortcut::ProcessObjectAction(ObjectEntry& tObjectEntry)
@@ -76,14 +29,6 @@ void OperationLocateShortcut::ProcessObjectAction(ObjectEntry& tObjectEntry)
 
 	// initialize com for this thread
 	InitThreadCom();
-
-	// fetch file attribute data
-	WIN32_FILE_ATTRIBUTE_DATA tData = {};
-	if (tObjectEntry.ObjectType == SE_FILE_OBJECT &&
-		GetFileAttributesExW(tObjectEntry.Name.c_str(), GetFileExInfoStandard, &tData) == 0)
-	{
-		InputOutput::AddError(L"Unable to read file attributes.");
-	}
 
 	// get common file attributes
 	const std::wstring sSize = FileSizeToString(tObjectEntry.FileSize);

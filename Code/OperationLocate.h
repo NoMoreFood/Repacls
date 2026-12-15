@@ -7,8 +7,6 @@
 class OperationLocate final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"Locate"; }
-
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;
 	std::wregex tRegex;

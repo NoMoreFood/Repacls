@@ -6,8 +6,6 @@
 class OperationLog final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"Log"; }
-
 	static SmartPointer<HANDLE> hLogHandle;
 
 public:

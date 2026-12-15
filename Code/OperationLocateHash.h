@@ -9,12 +9,11 @@
 class OperationLocateHash final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"LocateHash"; }
-
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;
 	std::wregex tRegex;
 	std::vector<BYTE> aHashToMatch;
+	std::wstring sHashText;
 	LONGLONG iSizeToMatch = -1;
 
 	// hashing environment (algorithm handle and hash length are read-only after construction;

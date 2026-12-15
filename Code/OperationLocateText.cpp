@@ -7,51 +7,13 @@
 
 OperationLocateText::OperationLocateText(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sReportFile = ProcessAndCheckArgs(1, oArgList, L"\\0");
-	const std::vector<std::wstring> sMatchAndArgs = ProcessAndCheckArgs(2, oArgList);
-
-	HANDLE hFile = CreateFile(sReportFile.at(0).c_str(), GENERIC_WRITE,
-		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-
-	if (hFile == INVALID_HANDLE_VALUE)
-	{
-		Print(L"ERROR: Could not create file '{}' specified for parameter '{}'.", sReportFile.at(0), GetCommand());
-		std::exit(-1);
-	}
-
-	hReportFile = RegisterFileHandle(hFile, GetCommand());
-
-	if (hFile == hReportFile)
-	{
-		constexpr BYTE hHeader[] = { 0xEF,0xBB,0xBF };
-		DWORD iBytes = 0;
-		if (WriteFile(hFile, &hHeader, _countof(hHeader), &iBytes, nullptr) == 0)
-		{
-			Print(L"ERROR: Could not write out file type marker '{}'.", GetCommand());
-			std::exit(-1);
-		}
-
-		// if this is the first handle using this file, write out a header
-		if (WriteToFile(OutToCsv(L"Path", L"Line Number", L"Matched Line"), hReportFile) == 0)
-		{
-			Print(L"ERROR: Could not write header to report file for parameter '{}'.", GetCommand());
-			std::exit(-1);
-		}
-	}
-
+	// validate the filters before opening the report
+	const auto sPath = NextArgument(oArgList);
+	const auto [sFile, sText] = PatternArgument(oArgList);
+	tFileRegex = CompileRegex(sFile, sCommand);
+	tTextRegex = CompileRegex(sText, sCommand);
+	hReportFile = OpenReport(sPath, sCommand, OutToCsv(L"Path", L"Line Number", L"Matched Line"));
 	AppliesToObject = true;
-
-	try
-	{
-		tFileRegex = std::wregex(sMatchAndArgs.at(0), std::wregex::icase | std::wregex::optimize);
-		tTextRegex = std::wregex(sMatchAndArgs.at(1), std::wregex::icase | std::wregex::optimize);
-	}
-	catch (const std::regex_error&)
-	{
-		Print(L"ERROR: Invalid regular expression specified for parameter '{}'.", GetCommand());
-		std::exit(-1);
-	}
 }
 
 void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
