@@ -299,6 +299,7 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\Code\Resource.rc" />
+    <Image Include="..\Code\Repacls.ico" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Tests\Test-Repacls.ps1" />

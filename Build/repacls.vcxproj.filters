@@ -319,6 +319,9 @@
     <ResourceCompile Include="..\Code\Resource.rc">
       <Filter>Resources</Filter>
     </ResourceCompile>
+    <Image Include="..\Code\Repacls.ico">
+      <Filter>Resources</Filter>
+    </Image>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Tests\Test-Repacls.ps1" />
