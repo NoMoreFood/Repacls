@@ -4,13 +4,11 @@
 
 OperationThreads::OperationThreads(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList);
-
-	const int iThreads = _wtoi(sSubArgs.at(0).c_str());
-	if (iThreads <= 0 || iThreads > 100)
+	// limit the number of workers
+	const auto iThreads = ParseNumber(NextArgument(oArgList), sCommand, 100);
+	if (iThreads == 0)
 	{
-		Print(L"ERROR: Invalid number of threads specified for parameter '{}'.", GetCommand());
+		Print(L"ERROR: Invalid number of threads specified for parameter '{}'.", sCommand);
 		std::exit(-1);
 	}
 	InputOutput::MaxThreads() = static_cast<short>(iThreads);

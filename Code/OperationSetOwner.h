@@ -5,8 +5,6 @@
 class OperationSetOwner final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"SetOwner"; }
-
 	// operation specific
 	PSID tOwnerSid = nullptr;
 	std::wstring sOwnerSid;

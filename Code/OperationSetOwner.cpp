@@ -14,7 +14,7 @@ OperationSetOwner::OperationSetOwner(std::queue<std::wstring> & oArgList, const 
 	if (tOwnerSid == nullptr)
 	{
 		// complain
-		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 
@@ -25,7 +25,11 @@ OperationSetOwner::OperationSetOwner(std::queue<std::wstring> & oArgList, const 
 	AppliesToOwner = true;
 
 	// target certain parts of the security descriptor
-	if (sSubArgs.size() > 1) ProcessGranularTargetting(sSubArgs.at(1));
+	if (sSubArgs.size() > 1)
+	{
+		AppliesToGroup = true;
+		ProcessGranularTargetting(sSubArgs.at(1));
+	}
 }
 
 SidActionResult OperationSetOwner::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)

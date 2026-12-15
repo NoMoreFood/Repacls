@@ -3,18 +3,6 @@
 
 OperationDepth::OperationDepth(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList);
-
-	// parse the argument off the argument
-	const int iDepth = _wtoi(sSubArgs.at(0).c_str());
-	if (iDepth < 0)
-	{
-		// complain
-		Print(L"ERROR: Invalid depth specified for parameter '{}'.", GetCommand());
-		std::exit(-1);
-	}
-
-	// store for dynamic lookup
-	MaxDepth() = iDepth;
-};
+	// limit the scan to the requested depth
+	MaxDepth() = static_cast<unsigned int>(ParseNumber(NextArgument(oArgList), sCommand, UINT_MAX));
+}

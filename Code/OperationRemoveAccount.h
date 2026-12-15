@@ -5,8 +5,6 @@
 class OperationRemoveAccount final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"RemoveAccount"; }
-
 	// operation specific
 	PSID tRemoveSid = nullptr;
 	std::wstring sRemoveSid;

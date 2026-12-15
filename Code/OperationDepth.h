@@ -4,9 +4,6 @@
 
 class OperationDepth final : public Operation
 {
-
-	static std::wstring GetCommand() { return L"MaxDepth"; }
-
 public:
 
 	// constructors

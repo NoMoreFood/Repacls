@@ -4,12 +4,11 @@
 
 OperationPath::OperationPath(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList, L"\\0");
+	auto sPath = NextArgument(oArgList);
 
 	// store off the argument
-	if (std::ranges::find(InputOutput::ScanPaths(), sSubArgs.at(0)) == InputOutput::ScanPaths().end())
+	if (std::ranges::find(InputOutput::ScanPaths(), sPath) == InputOutput::ScanPaths().end())
 	{
-		InputOutput::ScanPaths().push_back(sSubArgs.at(0));
+		InputOutput::ScanPaths().push_back(std::move(sPath));
 	}
 };

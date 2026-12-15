@@ -2,72 +2,13 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-#include <fstream>
-#include <locale>
-#include <codecvt>
-
 OperationReplaceMap::OperationReplaceMap(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList, L"\\|");
-
-	// open the file
-	std::wifstream fFile(sSubArgs.at(0).c_str());
-	if (!fFile.is_open() || !fFile.good())
+	const auto sSubArgs = ProcessAndCheckArgs(1, oArgList, L'|');
+	ReadAccountMap(sSubArgs.front(), [&](PSID tSearch, PSID tTarget)
 	{
-		Print(L"ERROR: Could not open file '{}'.", sSubArgs.at(0));
-		std::exit(-1);
-	}
-
-	// adapt the stream to read windows unicode files
-	(void) fFile.imbue(std::locale(fFile.getloc(), new std::codecvt_utf8_utf16<wchar_t,
-		0x10ffff, std::consume_header>));
-
-	// read the file line-by-line
-	std::wstring sLine;
-	while (std::getline(fFile, sLine))
-	{
-		// parse the search and replace account which are separated by a ':' character
-		// also, sometimes a carriage return appears in the input stream so adding
-		// it here ensures it is stripped from the very end
-		std::vector<std::wstring> oLineItems = SplitArgs(sLine, L":|\r");
-
-		// verify the line contains at least two elements
-		if (oLineItems.size() != 2)
-		{
-			Print(L"ERROR: The replacement map line '{}' is invalid.", sLine);
-			std::exit(-1);
-		}
-		
-		// verify search sid
-		const PSID tSearchSid = GetSidFromName(oLineItems.at(0));
-		if (tSearchSid == nullptr)
-		{
-			Print(L"ERROR: The map search value '{}' is invalid.", oLineItems.at(0));
-			std::exit(-1);
-		}
-
-		// verify replace sid
-		const PSID tReplaceSid = GetSidFromName(oLineItems.at(1));
-		if (tReplaceSid == nullptr)
-		{
-			Print(L"ERROR: The map replace value '{}' is invalid.", oLineItems.at(1));
-			std::exit(-1);
-		}
-
-		// update the map
-		oReplaceMap[tSearchSid] = tReplaceSid;
-	}
-
-	// reject incomplete input before starting any scan or permission changes
-	if (!fFile.eof())
-	{
-		Print(L"ERROR: Unable to read UTF-8 input file '{}'.", sSubArgs.at(0));
-		std::exit(-1);
-	}
-
-	// cleanup
-	fFile.close();
+		oReplaceMap[tSearch] = tTarget;
+	});
 
 	// flag this as being an ace-level action
 	AppliesToDacl = true;

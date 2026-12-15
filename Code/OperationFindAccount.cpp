@@ -13,7 +13,7 @@ OperationFindAccount::OperationFindAccount(std::queue<std::wstring> & oArgList, 
 	// see if names could be resolved
 	if (tFindSid == nullptr)
 	{
-		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 

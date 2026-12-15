@@ -41,7 +41,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-#include <regex>
 #include <cerrno>
 
 template<typename T>
@@ -261,13 +260,6 @@ bool Operation::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObj
 	return bMadeChange;
 }
 
-std::vector<std::wstring> Operation::SplitArgs(std::wstring sInput, const std::wstring & sDelimiter)
-{
-	const std::wregex oRegex(sDelimiter);
-	const std::wsregex_token_iterator oFirst{ sInput.begin(), sInput.end(), oRegex, -1 }, oLast;
-	return { oFirst, oLast };
-}
-
 bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclReplacement,
 	const std::function<PSID(PSID)>& ResolveTarget)
 {
@@ -376,59 +368,6 @@ bool Operation::ProcessSidAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry
 	return true;
 }
 
-std::vector<std::wstring> Operation::ProcessAndCheckArgs(int iArgsRequired, std::queue<std::wstring> & oArgList, const std::wstring & sDelimiter)
-{
-	// check if around arguments exist yet
-	if (iArgsRequired > 0 && oArgList.empty())
-	{
-		Print(L"ERROR: An option that was specified is missing a required parameter.");
-		std::exit(-1);
-	}
-
-	// parse the parameters, splitting on :
-	const std::wstring sArg = oArgList.front(); oArgList.pop();
-	std::vector<std::wstring> oSubArgs = SplitArgs(sArg, sDelimiter);
-
-	// verify we have enough parameters
-	if (oSubArgs.size() < static_cast<size_t>(iArgsRequired))
-	{
-		Print(L"ERROR: An option that was specified is missing a required parameter.");
-		std::exit(-1);
-	}
-
-	// return the parsed args
-	return oSubArgs;
-}
-
-void Operation::ProcessGranularTargetting(std::wstring sScope)
-{
-	// parse the parameters, splitting on :
-	const std::wregex oRegex(L",");
-	const std::wsregex_token_iterator oFirst{ sScope.begin(), sScope.end(), oRegex, -1 }, oLast;
-	const std::vector<std::wstring> sScopeOpts = { oFirst, oLast };
-
-	// default all to false if calling this method
-	AppliesToDacl = false;
-	AppliesToSacl = false;
-	AppliesToOwner = false;
-	AppliesToGroup = false;
-	AppliesToObject = false;
-
-	for (auto& sScopeOpt : sScopeOpts)
-	{
-		if (sScopeOpt == L"DACL") AppliesToDacl = true;
-		else if (sScopeOpt == L"SACL") AppliesToSacl = true;
-		else if (sScopeOpt == L"OWNER") AppliesToOwner = true;
-		else if (sScopeOpt == L"GROUP") AppliesToGroup = true;
-		else
-		{
-			// complain
-			Print(L"ERROR: Unrecognized scope qualifier '{}'", sScopeOpt);
-			std::exit(-1);
-		}
-	}
-}
-
 std::wstring Operation::NextArgument(std::queue<std::wstring>& oArgList)
 {
 	// keep paths and regular expressions intact
@@ -441,6 +380,34 @@ std::wstring Operation::NextArgument(std::queue<std::wstring>& oArgList)
 	auto sValue = std::move(oArgList.front());
 	oArgList.pop();
 	return sValue;
+}
+
+std::vector<std::wstring> Operation::SplitArgs(const std::wstring& sInput, WCHAR cDelimiter)
+{
+	// preserve empty fields so a missing scope cannot broaden an operation
+	std::vector<std::wstring> oItems;
+	size_t iStart = 0;
+	for (;;)
+	{
+		const size_t iEnd = sInput.find(cDelimiter, iStart);
+		oItems.emplace_back(sInput, iStart, iEnd - iStart);
+		if (iEnd == std::wstring::npos) return oItems;
+		iStart = iEnd + 1;
+	}
+}
+
+std::vector<std::wstring> Operation::ProcessAndCheckArgs(size_t iArgsRequired,
+	std::queue<std::wstring>& oArgList, WCHAR cDelimiter)
+{
+	// allow one optional qualifier after the required arguments
+	auto oItems = SplitArgs(NextArgument(oArgList), cDelimiter);
+	if (oItems.size() < iArgsRequired || oItems.size() > iArgsRequired + 1 ||
+		std::ranges::any_of(oItems, [](const auto& sItem) { return sItem.empty(); }))
+	{
+		Print(L"ERROR: Missing or invalid parameter.");
+		std::exit(-1);
+	}
+	return oItems;
 }
 
 std::pair<std::wstring, std::wstring> Operation::PatternArgument(std::queue<std::wstring>& oArgList,
@@ -478,4 +445,27 @@ LONGLONG Operation::ParseNumber(const std::wstring& sValue, const std::wstring& 
 		std::exit(-1);
 	}
 	return iValue;
+}
+
+void Operation::ProcessGranularTargetting(std::wstring sScope)
+{
+	// restrict the requested scope to the parts supported by this operation
+	ConvertToUpper(sScope);
+	const bool bAllowDacl = AppliesToDacl;
+	const bool bAllowSacl = AppliesToSacl;
+	const bool bAllowOwner = AppliesToOwner;
+	const bool bAllowGroup = AppliesToGroup;
+	AppliesToDacl = AppliesToSacl = AppliesToOwner = AppliesToGroup = false;
+	for (const auto& sPart : SplitArgs(sScope, L','))
+	{
+		if (sPart == L"DACL" && bAllowDacl) AppliesToDacl = true;
+		else if (sPart == L"SACL" && bAllowSacl) AppliesToSacl = true;
+		else if (sPart == L"OWNER" && bAllowOwner) AppliesToOwner = true;
+		else if (sPart == L"GROUP" && bAllowGroup) AppliesToGroup = true;
+		else
+		{
+			Print(L"ERROR: Unrecognized scope qualifier '{}'", sPart);
+			std::exit(-1);
+		}
+	}
 }

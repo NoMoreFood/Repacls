@@ -5,8 +5,6 @@
 class OperationFindAccount final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"FindAccount";  }
-
 	// operation specific
 	PSID tFindSid = nullptr;
 	std::wstring sFindSid;

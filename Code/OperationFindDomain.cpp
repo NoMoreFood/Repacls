@@ -13,7 +13,7 @@ OperationFindDomain::OperationFindDomain(std::queue<std::wstring> & oArgList, co
 	// see if names could be resolved
 	if (tDomainSid == nullptr)
 	{
-		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.", sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 

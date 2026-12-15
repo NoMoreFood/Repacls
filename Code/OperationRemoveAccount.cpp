@@ -14,7 +14,7 @@ OperationRemoveAccount::OperationRemoveAccount(std::queue<std::wstring> & oArgLi
 	if (tRemoveSid == nullptr)
 	{
 		// complain
-		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 

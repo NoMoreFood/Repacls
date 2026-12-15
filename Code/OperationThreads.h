@@ -4,9 +4,6 @@
 
 class OperationThreads final : public Operation
 {
-
-	static std::wstring GetCommand() { return L"Threads"; }
-
 public:
 
 	// constructors

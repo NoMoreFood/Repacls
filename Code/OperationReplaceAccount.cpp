@@ -14,14 +14,14 @@ OperationReplaceAccount::OperationReplaceAccount(std::queue<std::wstring> & oArg
 	// see if names could be resolved
 	if (tSearchAccount == nullptr)
 	{
-		Print(L"ERROR: Invalid search account '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid search account '{}' specified for parameter '{}'.", sSubArgs.at(0), sCommand);
 		std::exit(-1);
 	}
 
 	// see if names could be resolved
 	if (tReplaceAccount == nullptr)
 	{
-		Print(L"ERROR: Invalid replace account '{}' specified for parameter '{}'.", sSubArgs.at(1), GetCommand());
+		Print(L"ERROR: Invalid replace account '{}' specified for parameter '{}'.", sSubArgs.at(1), sCommand);
 		std::exit(-1);
 	}
 

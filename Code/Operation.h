@@ -118,8 +118,9 @@ class Operation
 protected:
 
 	static std::wstring NextArgument(std::queue<std::wstring>& oArgList);
-	static std::vector<std::wstring> SplitArgs(std::wstring sInput, const std::wstring & sDelimiter);
-	static std::vector<std::wstring> ProcessAndCheckArgs(int iArgsRequired, std::queue<std::wstring> & oArgList, const std::wstring & sDelimiter = L":");
+	static std::vector<std::wstring> SplitArgs(const std::wstring& sInput, WCHAR cDelimiter);
+	static std::vector<std::wstring> ProcessAndCheckArgs(size_t iArgsRequired,
+		std::queue<std::wstring>& oArgList, WCHAR cDelimiter = L':');
 	static std::pair<std::wstring, std::wstring> PatternArgument(std::queue<std::wstring>& oArgList,
 		bool bRequireSuffix = true);
 	static LONGLONG ParseNumber(const std::wstring& sValue, const std::wstring& sCommand, LONGLONG iMax = LLONG_MAX);

@@ -25,7 +25,7 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 	if (sSubArgs.size() == 2)
 	{
 		// further split the second arg into a command delimited list
-		std::vector<std::wstring> oShareArgs = SplitArgs(sSubArgs.at(1), L",");
+		std::vector<std::wstring> oShareArgs = SplitArgs(sSubArgs.at(1), L',');
 
 		// enumerate list 
 		for (auto& oShareArg : oShareArgs)
@@ -37,7 +37,7 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 				_wcsnicmp(oShareArg.c_str(), sNoMatchArg, _countof(sNoMatchArg) - 1) == 0)
 			{
 				// split the NOMATCH/MATCH= sub parameter to get the regular expression part
-				std::vector<std::wstring> oMatchArgs = SplitArgs(oShareArg, L"=");
+				std::vector<std::wstring> oMatchArgs = SplitArgs(oShareArg, L'=');
 
 				// verify a regular expression was actually specified
 				if (oMatchArgs.size() != 2)

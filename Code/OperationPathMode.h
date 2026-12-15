@@ -4,9 +4,6 @@
 
 class OperationPathMode final : public Operation
 {
-
-	static std::wstring GetCommand() { return L"PathMode"; }
-
 public:
 
 	// constructors

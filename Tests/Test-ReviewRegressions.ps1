@@ -211,6 +211,13 @@ try {
             "$command rejects undecodable input"
     }
 
+    foreach ($suffix in @(@(0, 65), @(26, 65), @(0xC3), @(0xFF))) {
+        [IO.File]::WriteAllBytes($pathList, [Text.Encoding]::UTF8.GetBytes($textFile) + [byte[]]$suffix)
+        $result = Invoke-Repacls '/PathList' $pathList '/WhatIf'
+        Assert-That ($result.ExitCode -ne 0 -and $result.Output -notmatch 'Initial Scan Details') `
+            "Reject a path with a corrupt suffix ($suffix) before scanning"
+    }
+
     # Stream deletion must leave all attributes on the containing file intact.
     $streamFile = Join-Path $testRoot 'streams.txt'
     $streamAttributes = [IO.FileAttributes]::ReadOnly -bor [IO.FileAttributes]::Hidden -bor
@@ -239,6 +246,13 @@ try {
         $result = Invoke-Repacls '/Path' $textFile '/GrantPerms' "S-1-1-0:$permissions" '/Threads' '1'
         Assert-That ($result.ExitCode -ne 0 -and (Get-Acl -LiteralPath $textFile).Sddl -eq $before) `
             "Malformed permissions $permissions leave security unchanged"
+    }
+
+    foreach ($options in @(@('/MaxDepth', 'bogus'), @('/MaxDepth', '4294967296'), @('/Threads', '1misc'),
+            @('/SetOwner', 'S-1-5-11:DACL'), @('/RemoveAccount', 'S-1-1-0:'), @('/FindAccount', 'S-1-1-0:DACL,'))) {
+        $result = Invoke-Repacls '/Path' $textFile $options[0] $options[1] '/WhatIf'
+        Assert-That ($result.ExitCode -ne 0 -and $result.Output -notmatch 'Initial Scan Details') `
+            "Reject invalid option $options before scanning"
     }
 
     # A grant made through the full-control alias is visible to later operations in the same preview.

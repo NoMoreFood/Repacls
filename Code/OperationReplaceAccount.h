@@ -5,8 +5,6 @@
 class OperationReplaceAccount final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"ReplaceAccount"; }
-
 	// operation specific
 	PSID tSearchAccount = nullptr;
 	std::wstring sSearchAccount;
