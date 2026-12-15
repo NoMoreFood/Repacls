@@ -13,7 +13,7 @@
 OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// exit if there are not enough arguments to parse
-	const auto [sServer, sOptions] = PatternArgument(oArgList, false);
+	auto [sServer, sOptions] = PatternArgument(oArgList, false);
 
 	// if extra arguments are specified, parse them
 	bool bDoDeDupe = true;
@@ -67,12 +67,12 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 	std::map<std::wstring, std::wstring> mPaths;
 	do
 	{
-		SmartPointer<PSHARE_INFO_2, NetApiBufferFree> tInfo;
+		SmartPointer<LPBYTE, NetApiBufferFree> tInfo;
 		DWORD iEntries = 0;
 		DWORD iTotalEntries = 0;
 
 		// enumerate file share
-		iReturn = NetShareEnum(const_cast<LPWSTR>(sServer.c_str()), 2, reinterpret_cast<LPBYTE*>(&tInfo),
+		iReturn = NetShareEnum(sServer.data(), 2, &tInfo,
 			MAX_PREFERRED_LENGTH, &iEntries, &iTotalEntries, &hResumeHandle);
 
 		// check for unknown error
@@ -85,30 +85,30 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 		}
 
 		// process entries
-		for (DWORD iEntry = 0; iEntry < iEntries; iEntry++)
+		const void* pEntries = *tInfo;
+		for (const auto& tShare : std::span(static_cast<const SHARE_INFO_2*>(pEntries), iEntries))
 		{
 			// skip non-disk shares (e.g, printers)
-			if ((tInfo[iEntry].shi2_type & STYPE_MASK) != STYPE_DISKTREE) continue;
+			if ((tShare.shi2_type & STYPE_MASK) != STYPE_DISKTREE) continue;
 
 			// only usable disk shares matching the requested visibility are eligible
-			const auto& tShare = tInfo[iEntry];
 			if (!tShare.shi2_netname || !*tShare.shi2_netname || !tShare.shi2_path || !*tShare.shi2_path) continue;
 			if (bAdminOnly != CheckBitSet(tShare.shi2_type, STYPE_SPECIAL)) continue;
 			if (!bAdminOnly && !bHiddenIncluded && std::wstring_view(tShare.shi2_netname).ends_with(L'$')) continue;
 
 			// add a trailing path if the path does not have one
-			std::wstring sLocalPath = tInfo[iEntry].shi2_path;
+			std::wstring sLocalPath = tShare.shi2_path;
 			if (sLocalPath.back() != L'\\') sLocalPath += L'\\';
 			ConvertToUpper(sLocalPath);
 
 			// see if the share name matches the regular expression
-			if (!std::regex_search(tInfo[iEntry].shi2_netname, oMatchRegex)) continue;
+			if (!std::regex_search(tShare.shi2_netname, oMatchRegex)) continue;
 
 			// see if the share name does not match the regular expression
-			if (std::regex_search(tInfo[iEntry].shi2_netname, oNoMatchRegex)) continue;
+			if (std::regex_search(tShare.shi2_netname, oNoMatchRegex)) continue;
 
 			// add path to the share list
-			mPaths[tInfo[iEntry].shi2_netname] = sLocalPath;
+			mPaths[tShare.shi2_netname] = sLocalPath;
 		}
 	} 
 	while (iReturn == ERROR_MORE_DATA);

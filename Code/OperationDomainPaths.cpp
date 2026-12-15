@@ -66,13 +66,13 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 	const std::wstring sDomainController = pDomainControllerInfo->DomainControllerName;
 	const std::wstring sDomainSuffix = pDomainControllerInfo->DomainName;
 
-	// create a string 
-	std::wstring sPath = std::wstring(L"LDAP://") + (wcsrchr(sDomainController.c_str(), '\\') + 1);
+	// Use the host portion of the domain controller's UNC name.
+	const auto sPath = L"LDAP://" + sDomainController.substr(sDomainController.find_last_of(L'\\') + 1);
 
 	// bind to global catalog
 	CComPtr<IDirectorySearch> oSearch;
 	if (FAILED(ADsOpenObject(sPath.c_str(), nullptr, nullptr, ADS_SECURE_AUTHENTICATION,
-		IID_IDirectorySearch, (void**)&oSearch)))
+		IID_PPV_ARGS(&oSearch))))
 	{
 		Print(L"ERROR: Could not establish search for domain '{}'", sDomain);
 		std::exit(-1);
@@ -93,13 +93,15 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 	}
 
 	// create the search filter
-	WCHAR sSearchFilter[] = L"(&(objectCategory=computer)(|(operatingSystem=*server*)(operatingSystem=*ontap*)(operatingSystem=*netapp*))" \
+	std::wstring sSearchFilter = L"(&(objectCategory=computer)(|(operatingSystem=*server*)(operatingSystem=*ontap*)(operatingSystem=*netapp*))" \
 		"(!(userAccountControl:1.2.840.113556.1.4.803:=8192))(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(msDS-isRODC=true)))";
 
 	// execute the search.
-	LPCWSTR sAttributes[] = { L"dNSHostName", L"cn" };
+	std::wstring sDnsName = L"dNSHostName", sCommonName = L"cn";
+	constexpr DWORD iAttributeCount = 2;
+	std::array<LPWSTR, iAttributeCount> sAttributes{ sDnsName.data(), sCommonName.data() };
 	ADS_SEARCH_HANDLE hSearch;
-	if (FAILED(oSearch->ExecuteSearch(sSearchFilter, (LPWSTR*)sAttributes, _countof(sAttributes), &hSearch)))
+	if (FAILED(oSearch->ExecuteSearch(sSearchFilter.data(), sAttributes.data(), iAttributeCount, &hSearch)))
 	{
 		Print(L"ERROR: Could not execute search for domain '{}'", sDomain);
 		std::exit(-1);
@@ -112,11 +114,11 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 		// get the data from the column
 		std::wstring sHostName;
 		ADS_SEARCH_COLUMN oColumn = {};
-		if (SUCCEEDED(oSearch->GetColumn(hSearch, (LPWSTR)sAttributes[0], &oColumn)))
+		if (SUCCEEDED(oSearch->GetColumn(hSearch, sDnsName.data(), &oColumn)))
 		{
 			sHostName = std::wstring(oColumn.pADsValues->CaseIgnoreString);
 		}
-		else if (SUCCEEDED(oSearch->GetColumn(hSearch, (LPWSTR)sAttributes[1], &oColumn)))
+		else if (SUCCEEDED(oSearch->GetColumn(hSearch, sCommonName.data(), &oColumn)))
 		{
 			sHostName = std::wstring(oColumn.pADsValues->CaseIgnoreString) + L"." + sDomainSuffix;
 		}
@@ -129,25 +131,16 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 		if (bFilterSite)
 		{
 			// fetch the the address information
-			PADDRINFOW pAddressInfo;
+			SmartPointer<PADDRINFOW, FreeAddrInfoW> pAddressInfo;
 			if (GetAddrInfo(sHostName.c_str(), nullptr, nullptr, &pAddressInfo) != 0) continue;
-			SOCKET_ADDRESS tAddressArray[1];
-			tAddressArray[0].lpSockaddr = pAddressInfo->ai_addr;
-			tAddressArray[0].iSockaddrLength = static_cast<int>(pAddressInfo->ai_addrlen);
+			SOCKET_ADDRESS tAddress{};
+			tAddress.lpSockaddr = pAddressInfo->ai_addr;
+			if (FAILED(SizeTToInt(pAddressInfo->ai_addrlen, &tAddress.iSockaddrLength))) continue;
 
-			// fetch the site name associated with the device
+			// Fetch the site name for this single address.
 			SmartPointer<LPWSTR*, NetApiBufferFree> sSiteName;
-			bool bMatchSite = false;
-			if (DsAddressToSiteNames(sDomainController.c_str(), 1, tAddressArray, &sSiteName) == NO_ERROR)
-			{
-				if (*sSiteName && (*sSiteName)[0]) bMatchSite = std::regex_match((*sSiteName)[0], oSite);
-			}
-
-			// cleanup
-			FreeAddrInfo(pAddressInfo);
-
-			// skip this name is not match
-			if (!bMatchSite) continue;
+			if (DsAddressToSiteNames(sDomainController.c_str(), 1, &tAddress, &sSiteName) != NO_ERROR ||
+				!*sSiteName || !**sSiteName || !std::regex_match(**sSiteName, oSite)) continue;
 		}
 
 		// add the server to our list
