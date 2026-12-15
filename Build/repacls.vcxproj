@@ -213,7 +213,6 @@
     <ClCompile Include="..\Code\OperationCanonicalizeAcls.cpp" />
     <ClCompile Include="..\Code\OperationCheckCanonical.cpp" />
     <ClCompile Include="..\Code\OperationCompact.cpp" />
-    <ClCompile Include="..\Code\OperationCopyDomain.cpp" />
     <ClCompile Include="..\Code\OperationDomainPaths.cpp" />
     <ClCompile Include="..\Code\OperationBackupSecurity.cpp" />
     <ClCompile Include="..\Code\OperationFindAccount.cpp" />
@@ -264,7 +263,6 @@
     <ClInclude Include="..\Code\OperationLocateHash.h" />
     <ClInclude Include="..\Code\OperationLocateShortcut.h" />
     <ClInclude Include="..\Code\InputOutput.h" />
-    <ClInclude Include="..\Code\OperationCopyDomain.h" />
     <ClInclude Include="..\Code\OperationDomainPaths.h" />
     <ClInclude Include="..\Code\OperationLocate.h" />
     <ClInclude Include="..\Code\OperationLocateText.h" />

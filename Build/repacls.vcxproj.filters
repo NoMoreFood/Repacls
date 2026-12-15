@@ -76,9 +76,6 @@
     <ClCompile Include="..\Code\OperationDomainPaths.cpp">
       <Filter>Source\Operations</Filter>
     </ClCompile>
-    <ClCompile Include="..\Code\OperationCopyDomain.cpp">
-      <Filter>Source\Operations</Filter>
-    </ClCompile>
     <ClCompile Include="..\Code\OperationMoveDomain.cpp">
       <Filter>Source\Operations</Filter>
     </ClCompile>
@@ -226,9 +223,6 @@
       <Filter>Includes\Operations</Filter>
     </ClInclude>
     <ClInclude Include="..\Code\OperationDomainPaths.h">
-      <Filter>Includes\Operations</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Code\OperationCopyDomain.h">
       <Filter>Includes\Operations</Filter>
     </ClInclude>
     <ClInclude Include="..\Code\OperationMoveDomain.h">

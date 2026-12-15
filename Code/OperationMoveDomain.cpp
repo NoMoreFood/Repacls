@@ -7,102 +7,74 @@ OperationMoveDomain::OperationMoveDomain(std::queue<std::wstring> & oArgList, co
 	// exit if there are not enough arguments to parse
 	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(2, oArgList);
 
-	// fetch params
-	tSourceDomain = GetSidFromName(sSubArgs.at(0));
-	tTargetDomain = GetSidFromName(sSubArgs.at(1));
-
-	// see if names could be resolved
-	if (tSourceDomain == nullptr)
+	// both commands resolve the same accounts, only moves can change owner and group
+	bCopy = sCommand == L"CopyDomain";
+	tSourceDomain = GetSidFromName(sSubArgs[0]);
+	tTargetDomain = GetSidFromName(sSubArgs[1]);
+	if (!tSourceDomain || !tTargetDomain)
 	{
-		Print(L"ERROR: Invalid source domain '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.",
+			tSourceDomain ? sSubArgs[1] : sSubArgs[0], sCommand);
 		std::exit(-1);
 	}
-
-	// see if names could be resolved
-	if (tTargetDomain == nullptr || *GetSidSubAuthorityCount(tTargetDomain) < 4)
-	{
-		Print(L"ERROR: Invalid target domain '{}' specified for parameter '{}'.", sSubArgs.at(1), GetCommand());
-		std::exit(-1);
-	}
-
-	// store the domain strings
-	sSourceDomain = GetDomainNameFromSid(tSourceDomain);
 	sTargetDomain = GetDomainNameFromSid(tTargetDomain);
-
-	// flag this as being an ace-level action
-	AppliesToDacl = true;
-	AppliesToSacl = true;
-	AppliesToGroup = true;
-	AppliesToOwner = true;
+	AppliesToDacl = AppliesToSacl = true;
+	AppliesToGroup = AppliesToOwner = !bCopy;
 
 	// target certain parts of the security descriptor
 	if (sSubArgs.size() > 2) ProcessGranularTargetting(sSubArgs.at(2));
 }
 
-SidActionResult OperationMoveDomain::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+PSID OperationMoveDomain::ResolveTarget(const WCHAR* sSdPart, PSID tCurrentSid)
 {
-	// see if this sid in the source domain
-	BOOL bDomainSidsEqual = FALSE;
-	if (tCurrentSid == nullptr || EqualDomainSid(tCurrentSid, tSourceDomain, &bDomainSidsEqual) == 0 ||
-		bDomainSidsEqual == FALSE)
+	BOOL bSameDomain = FALSE;
+	if (!tCurrentSid || !EqualDomainSid(tCurrentSid, tSourceDomain, &bSameDomain) || !bSameDomain) return nullptr;
+
+	// map well-known domain accounts by RID when both sides have an account domain SID
+	if (*GetSidSubAuthorityCount(tCurrentSid) == 5 && *GetSidSubAuthority(tCurrentSid, 0) == 21 &&
+		*GetSidSubAuthority(tCurrentSid, 4) < 1000 && *GetSidSubAuthorityCount(tTargetDomain) >= 4 &&
+		*GetSidSubAuthority(tTargetDomain, 0) == 21)
 	{
-		// no match - cease processing this instruction
-		return Nothing;
-	}
-
-	// see if this SID is a well-known, built-in SID in the form S-1-5-21-<domain>-(<1000)
-	const PISID tSidStruct = static_cast<PISID>(tCurrentSid);
-	const PISID tSidTargetDomain = static_cast<PISID>(tTargetDomain);
-	if (tSidStruct->SubAuthorityCount == 5 &&
-		tSidStruct->SubAuthority[0] == 21 &&
-		tSidStruct->SubAuthority[4] < 1000)
-	{
-		// create a new sid that has the domain identifier of the target domain
-		SmartPointer<PSID> tSidTmp(FreeSid, nullptr);
-		AllocateAndInitializeSid(&tSidStruct->IdentifierAuthority, tSidStruct->SubAuthorityCount,
-			tSidStruct->SubAuthority[0], tSidTargetDomain->SubAuthority[1], tSidTargetDomain->SubAuthority[2],
-			tSidTargetDomain->SubAuthority[3], tSidStruct->SubAuthority[4], 0, 0, 0, &tSidTmp);
-
-		// lookup the target name and see if it exists
-		const std::wstring sTargetAccountName = GetNameFromSid(tSidTmp);
-		if (sTargetAccountName.empty())	return Nothing;
-
-		// do a forward lookup on the name in order to get a reference to the 
-		// SID that we do not have to worry about cleaning up
-		tResultantSid = GetSidFromName(sTargetAccountName);
-
-		// lookup the source name for reporting
-		const std::wstring sSourceAccountName = GetNameFromSidEx(tCurrentSid);
-
-		// update the sid in the ace
-		InputOutput::AddInfo(L"Changing Well Known '" + sSourceAccountName + L"' to '" + sTargetAccountName + L"'", sSdPart);
-	}
-	else
-	{
-		// translate the old sid to an account name
-		const std::wstring sSourceAccountName = GetNameFromSid(tCurrentSid, nullptr);
-		if (sSourceAccountName.empty())	return Nothing;
-
-		// check to see if an equivalent account exists in the target domain
-		const std::wstring sTargetAccountName = sTargetDomain + (wcsstr(sSourceAccountName.c_str(), L"\\") + 1);
-		tResultantSid = GetSidFromName(sTargetAccountName);
-
-		// exit if no match was found
-		if (tResultantSid == nullptr)
+		SmartPointer<PSID> tSid(FreeSid);
+		if (!AllocateAndInitializeSid(GetSidIdentifierAuthority(tCurrentSid), 5, 21,
+			*GetSidSubAuthority(tTargetDomain, 1), *GetSidSubAuthority(tTargetDomain, 2),
+			*GetSidSubAuthority(tTargetDomain, 3), *GetSidSubAuthority(tCurrentSid, 4), 0, 0, 0, &tSid))
 		{
-			InputOutput::AddWarning(L"Could not find matching account in target domain '" +
-				sTargetDomain + L"' for '" + sSourceAccountName + L"'", sSdPart);
-			return Nothing;
+			InputOutput::AddError(L"Could not construct the target account SID.", sSdPart);
+			return nullptr;
 		}
-
-		// do a reverse lookup to see if this might be a sid history item
-		if (GetNameFromSidEx(tResultantSid) == sSourceAccountName) return Nothing;
-
-		// update the sid in the ace
-		InputOutput::AddInfo(L"Changing '" + sSourceAccountName + L"' to '" + sTargetAccountName + L"'", sSdPart);
-
+		const auto sAccount = GetNameFromSid(tSid);
+		return sAccount.empty() ? nullptr : GetSidFromName(sAccount);
 	}
 
-	// update the sid in the ace
+	// only translate qualified names, skipping SID history references to the same account
+	const auto sSource = GetNameFromSid(tCurrentSid);
+	const auto iSlash = sSource.find(L'\\');
+	if (iSlash == std::wstring::npos || !sTargetDomain.ends_with(L'\\')) return nullptr;
+	const auto tSid = GetSidFromName(sTargetDomain + sSource.substr(iSlash + 1));
+	if (!tSid)
+	{
+		InputOutput::AddWarning(L"Could not find matching account in target domain '" +
+			sTargetDomain + L"' for '" + sSource + L"'", sSdPart);
+		return nullptr;
+	}
+	return GetNameFromSidEx(tSid) == sSource ? nullptr : tSid;
+}
+
+bool OperationMoveDomain::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry,
+	PACL& tCurrentAcl, bool& bAclReplacement)
+{
+	if (!bCopy) return Operation::ProcessAclAction(sSdPart, tObjectEntry, tCurrentAcl, bAclReplacement);
+	return CopyAcl(sSdPart, tCurrentAcl, bAclReplacement, [&](PSID tSid) { return ResolveTarget(sSdPart, tSid); });
+}
+
+SidActionResult OperationMoveDomain::DetermineSid(const WCHAR* sSdPart, ObjectEntry&,
+	PSID tCurrentSid, PSID& tResultantSid)
+{
+	tResultantSid = ResolveTarget(sSdPart, tCurrentSid);
+	if (!tResultantSid || SidMatch(tCurrentSid, tResultantSid)) return Nothing;
+
+	InputOutput::AddInfo(L"Changing '" + GetNameFromSidEx(tCurrentSid) + L"' to '" +
+		GetNameFromSidEx(tResultantSid) + L"'", sSdPart);
 	return Replace;
 }

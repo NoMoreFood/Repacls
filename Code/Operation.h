@@ -123,6 +123,8 @@ protected:
 	static std::pair<std::wstring, std::wstring> PatternArgument(std::queue<std::wstring>& oArgList,
 		bool bRequireSuffix = true);
 	static LONGLONG ParseNumber(const std::wstring& sValue, const std::wstring& sCommand, LONGLONG iMax = LLONG_MAX);
+	static bool CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclReplacement,
+		const std::function<PSID(PSID)>& ResolveTarget);
 	void ProcessGranularTargetting(std::wstring sScope);
 
 public:

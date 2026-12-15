@@ -5,17 +5,19 @@
 class OperationMoveDomain final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"MoveDomain"; }
-
 	// operation specific
 	PSID tSourceDomain = nullptr;
-	std::wstring sSourceDomain;
+	bool bCopy = false;
 	PSID tTargetDomain = nullptr;
 	std::wstring sTargetDomain;
+
+	PSID ResolveTarget(const WCHAR* sSdPart, PSID tCurrentSid);
 
 public:
 
 	// overrides
+	bool ProcessAclAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PACL& tCurrentAcl,
+		bool& bAclReplacement) override;
 	SidActionResult DetermineSid(const WCHAR * sSdPart, ObjectEntry & tObjectEntry, PSID tCurrentSid, PSID & tResultantSid) override;
 
 	// constructors

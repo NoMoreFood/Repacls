@@ -30,14 +30,10 @@ bool OperationCompact::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry
 		// only process explicit entries
 		if (IsInherited(tAceOuter)) continue;
 
-		bool bSkipIncrement = false;
 		PACE_ACCESS_HEADER tAceInner = NextAce(tAceOuter);
 		for (ULONG iEntryInner = iEntryOuter + 1; iEntryInner < tCurrentAcl->AceCount;
-			tAceInner = (bSkipIncrement) ? tAceInner : NextAce(tAceInner), iEntryInner += (bSkipIncrement) ? 0 : 1)
+			tAceInner = NextAce(tAceInner), ++iEntryInner)
 		{
-			// reset skip increment variable
-			bSkipIncrement = false;
-
 			// do not move access rights ahead of an intervening access-control type
 			if (tAceOuter->AceType != SYSTEM_AUDIT_ACE_TYPE &&
 				tAceInner->AceType != tAceOuter->AceType) break;

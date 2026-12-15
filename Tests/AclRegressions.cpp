@@ -308,6 +308,43 @@ void CheckIdentityMappings(const std::wstring& directory)
 	}
 }
 
+void CheckMapCopies(const std::wstring& directory)
+{
+	// each mapping reads only the original entries, even when the target is another source
+	const auto path = directory + L"\\copy.map";
+	std::ofstream(path) << "S-1-1-0:S-1-5-11\nS-1-5-11:S-1-5-32-545\n";
+	auto operation = MakeOperation({ L"/CopyMap", path });
+	SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+	Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+		L"D:(D;;0x2;;;WD)(A;OICI;0x1;;;WD)(A;ID;0x4;;;WD)S:(AU;SAFA;0x1;;;WD)(AU;FA;0x2;;;WD)",
+		SDDL_REVISION_1, &descriptor, nullptr), "Parse copy fixture");
+
+	ObjectEntry entry{};
+	for (bool audit : { false, true })
+	{
+		PACL acl = nullptr;
+		BOOL present, defaulted;
+		if (audit) GetSecurityDescriptorSacl(descriptor, &present, &acl, &defaulted);
+		else GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
+		bool cleanup = false;
+		Require(operation->ProcessAclAction(audit ? L"SACL" : L"DACL", entry, acl, cleanup),
+			"Copy explicit permissions and audit outcomes");
+		SmartPointer<PACL> owned(LocalFree, cleanup ? acl : nullptr);
+		Require(IsValidAcl(acl) && acl->AceCount == (audit ? 4 : 5), "Copy each original explicit entry once");
+
+		// both the source and target retain the exact access type, inheritance and audit bits
+		const auto text = DescribeAcl(acl, audit);
+		for (const auto* sid : { L"WD", L"AU" })
+		{
+			const auto first = std::wstring(audit ? L"(AU;SAFA;CC;;;" : L"(D;;DC;;;") + sid + L")";
+			const auto second = std::wstring(audit ? L"(AU;FA;DC;;;" : L"(A;OICI;CC;;;") + sid + L")";
+			Require(text.find(first) != std::wstring::npos && text.find(second) != std::wstring::npos,
+				"Preserve all mapped ACE flags and masks");
+		}
+		Require(audit || text.ends_with(L"(A;ID;LC;;;WD)"), "Leave inherited entries alone");
+	}
+}
+
 void CheckConditionalRestore(const std::wstring& directory)
 {
 	// the logical OR inside a conditional ACE is part of the descriptor
@@ -622,6 +659,7 @@ int wmain(int argc, WCHAR* argv[])
 		CheckAclGrowthLimit();
 		CheckConditionalGrant();
 		CheckIdentityMappings(argv[1]);
+		CheckMapCopies(argv[1]);
 		CheckConditionalRestore(argv[1]);
 		CheckCallbackObjectAces();
 		CheckDescriptorPipeline(argv[1]);

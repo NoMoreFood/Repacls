@@ -271,6 +271,29 @@ void ReadInputFile(const std::wstring& sPath, const std::function<void(const std
 	if (fFile.bad() || !fFile.eof()) ReadError();
 }
 
+void ReadAccountMap(const std::wstring& sPath, const std::function<void(PSID, PSID)>& AddMapping)
+{
+	// resolve both endpoints before making the mapping available to a scan
+	ReadInputFile(sPath, [&](const std::wstring& sLine)
+	{
+		const auto iColon = sLine.find(L':');
+		if (iColon == std::wstring::npos || !iColon || iColon + 1 == sLine.size() || sLine.rfind(L':') != iColon)
+		{
+			Print(L"ERROR: The replacement map line '{}' is invalid.", sLine);
+			std::exit(-1);
+		}
+
+		const auto tSearch = GetSidFromName(sLine.substr(0, iColon));
+		const auto tTarget = GetSidFromName(sLine.substr(iColon + 1));
+		if (!tSearch || !tTarget)
+		{
+			Print(L"ERROR: Invalid account in map line '{}'.", sLine);
+			std::exit(-1);
+		}
+		AddMapping(tSearch, tTarget);
+	});
+}
+
 std::wregex CompileRegex(const std::wstring& sPattern, const std::wstring& sCommand, std::wregex::flag_type iFlags)
 {
 	try

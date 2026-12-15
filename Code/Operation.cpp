@@ -17,7 +17,6 @@
 #include "OperationLocateShortcut.h"
 #include "OperationLocateText.h"
 #include "OperationLog.h"
-#include "OperationCopyDomain.h"
 #include "OperationMoveDomain.h"
 #include "OperationNoHiddenSystem.h"
 #include "OperationPath.h"
@@ -67,7 +66,7 @@ std::unique_ptr<Operation> Operation::CreateInstance(std::queue<std::wstring>& o
 		{ L"CanonicalizeAcls", CreateOperation<OperationCanonicalizeAcls> },
 		{ L"CheckCanonical", CreateOperation<OperationCheckCanonical> },
 		{ L"Compact", CreateOperation<OperationCompact> },
-		{ L"CopyDomain", CreateOperation<OperationCopyDomain> },
+		{ L"CopyDomain", CreateOperation<OperationMoveDomain> },
 		{ L"CopyMap", CreateOperation<OperationCopyMap> },
 		{ L"DenyPerms", CreateOperation<OperationGrantDenyPerms> },
 		{ L"DomainPaths", CreateOperation<OperationDomainPaths> },
@@ -267,6 +266,96 @@ std::vector<std::wstring> Operation::SplitArgs(std::wstring sInput, const std::w
 	const std::wregex oRegex(sDelimiter);
 	const std::wsregex_token_iterator oFirst{ sInput.begin(), sInput.end(), oRegex, -1 }, oLast;
 	return { oFirst, oLast };
+}
+
+bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclReplacement,
+	const std::function<PSID(PSID)>& ResolveTarget)
+{
+	if (!tCurrentAcl) return false;
+
+	// resolve only the original explicit entries, never a copy added by this operation
+	struct Copy
+	{
+		PACE_ACCESS_HEADER Source;
+		PSID Target;
+		DWORD Index;
+	};
+	std::vector<Copy> oCopies;
+	DWORD iExtraSize = 0;
+	auto tAce = FirstAce(tCurrentAcl);
+	for (DWORD i = 0; i < tCurrentAcl->AceCount; ++i, tAce = NextAce(tAce))
+	{
+		if (IsInherited(tAce) || (tAce->AceType != ACCESS_ALLOWED_ACE_TYPE &&
+			tAce->AceType != ACCESS_DENIED_ACE_TYPE && tAce->AceType != SYSTEM_AUDIT_ACE_TYPE)) continue;
+		const auto tSource = GetSidFromAce(tAce);
+		const auto tTarget = ResolveTarget(tSource);
+		if (!tTarget || SidMatch(tSource, tTarget)) continue;
+
+		// avoid duplicate grants, denies and audits without combining different inheritance or audit flags
+		auto Covers = [&](PACE_ACCESS_HEADER tOther, PSID tSid)
+		{
+			return tOther->AceType == tAce->AceType && tOther->AceFlags == tAce->AceFlags &&
+				(tOther->Mask & tAce->Mask) == tAce->Mask && SidMatch(tSid, tTarget);
+		};
+		auto tOther = FirstAce(tCurrentAcl);
+		DWORD j = 0;
+		for (; j < tCurrentAcl->AceCount; ++j, tOther = NextAce(tOther))
+		{
+			if (tOther->AceType == tAce->AceType && Covers(tOther, GetSidFromAce(tOther))) break;
+		}
+		if (j < tCurrentAcl->AceCount || std::ranges::any_of(oCopies, [&](const Copy& oCopy)
+		{
+			return Covers(oCopy.Source, oCopy.Target);
+		})) continue;
+
+		oCopies.push_back({ tAce, tTarget, i + 1 + static_cast<DWORD>(oCopies.size()) });
+		iExtraSize += sizeof(ACE_ACCESS_HEADER) + SidLength(tTarget);
+	}
+	if (oCopies.empty()) return false;
+
+	// keep the original ACL intact if any copy cannot be inserted
+	ACL_SIZE_INFORMATION tInfo{};
+	if (!OperationCheckCanonical::IsAclCanonical(tCurrentAcl) ||
+		!GetAclInformation(tCurrentAcl, &tInfo, sizeof(tInfo), AclSizeInformation) ||
+		tInfo.AclBytesInUse + iExtraSize > MAXWORD)
+	{
+		InputOutput::AddError(L"Cannot copy entries into a noncanonical or oversized ACL.", sSdPart);
+		return false;
+	}
+
+	const DWORD iSize = tInfo.AclBytesInUse + iExtraSize;
+	SmartPointer<PACL> tNewAcl(LocalFree, static_cast<PACL>(LocalAlloc(LMEM_FIXED, iSize)));
+	if (!tNewAcl)
+	{
+		InputOutput::AddError(L"Could not allocate the updated ACL.", sSdPart);
+		return false;
+	}
+	memcpy(tNewAcl, tCurrentAcl, tInfo.AclBytesInUse);
+	tNewAcl->AclSize = static_cast<WORD>(iSize);
+
+	// place each copy beside its source to preserve access order and both audit outcomes
+	for (const auto& [tOriginal, tTarget, iIndex] : oCopies)
+	{
+		struct { ACE_ACCESS_HEADER Header; BYTE Sid[SECURITY_MAX_SID_SIZE]; } tCopy;
+		tCopy.Header = *tOriginal;
+		tCopy.Header.AceSize = static_cast<WORD>(sizeof(tCopy.Header) + SidLength(tTarget));
+		memcpy(tCopy.Sid, tTarget, SidLength(tTarget));
+		if (!AddAce(tNewAcl, tNewAcl->AclRevision, iIndex, &tCopy, tCopy.Header.AceSize))
+		{
+			InputOutput::AddError(L"Could not copy the access control entry.", sSdPart);
+			return false;
+		}
+	}
+
+	for (const auto& oCopy : oCopies)
+	{
+		InputOutput::AddInfo(L"Copying '" + GetNameFromSidEx(GetSidFromAce(oCopy.Source)) + L"' to '" +
+			GetNameFromSidEx(oCopy.Target) + L"'", sSdPart);
+	}
+	if (bAclReplacement) LocalFree(tCurrentAcl);
+	tCurrentAcl = std::exchange(*tNewAcl, nullptr);
+	bAclReplacement = true;
+	return true;
 }
 
 bool Operation::ProcessSidAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PSID& tCurrentSid)
