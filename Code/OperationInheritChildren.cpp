@@ -13,7 +13,7 @@ OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring>&, co
 	EnableInheritance = true;
 }
 
-bool OperationInheritChildren::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement) noexcept
+bool OperationInheritChildren::ProcessAclAction(const WCHAR*, ObjectEntry&, PACL&, bool&) noexcept
 {
 	// commit the ACL with inheritance enabled
 	return true;

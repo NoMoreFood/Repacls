@@ -15,7 +15,7 @@ OperationResetChildren::OperationResetChildren(std::queue<std::wstring>&, const 
 	EnableInheritance = true;
 }
 
-bool OperationResetChildren::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement) noexcept
+bool OperationResetChildren::ProcessAclAction(const WCHAR*, ObjectEntry&, PACL& tCurrentAcl, bool& bAclReplacement) noexcept
 {
 	// cleanup existing if it had been reallocated
 	if (bAclReplacement) LocalFree(tCurrentAcl);

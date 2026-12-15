@@ -1,8 +1,5 @@
 #pragma once
 
-// mute compatibility concerns
-#define _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS
-
 #include <Windows.h>
 #include <AccCtrl.h>
 #include <AclAPI.h>

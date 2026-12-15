@@ -9,7 +9,6 @@
 #include "ObjectRegistry.h"
 
 #include <LM.h>
-#include <codecvt>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -422,13 +421,13 @@ void CheckCallbackObjectAces()
 
 std::wstring ReadBackup(const std::wstring& path)
 {
-	std::wifstream file(path);
-	file.imbue(std::locale(file.getloc(), new std::codecvt_utf8<wchar_t, 0x10ffff, std::consume_header>));
 	std::wstring line;
-	std::getline(file, line);
+	ReadInputFile(path, [&](const std::wstring& row)
+	{
+		if (line.empty()) line = row;
+	});
 	const auto separator = line.find(L'|');
 	Require(separator != std::wstring::npos, "Read saved descriptor");
-	if (line.ends_with(L'\r')) line.pop_back();
 	return line.substr(separator + 1);
 }
 

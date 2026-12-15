@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationCopyMap::OperationCopyMap(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationCopyMap::OperationCopyMap(std::queue<std::wstring>& oArgList, const std::wstring&)
 {
 	// normalize source names so historical SIDs resolve to their current account
 	ReadAccountMap(NextArgument(oArgList), [&](PSID tSearch, PSID tTarget)

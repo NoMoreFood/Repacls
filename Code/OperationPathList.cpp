@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationPathList::OperationPathList(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationPathList::OperationPathList(std::queue<std::wstring>& oArgList, const std::wstring&)
 {
 	// preserve path order and repeated roots
 	ReadInputFile(NextArgument(oArgList), [](const std::wstring& sPath)

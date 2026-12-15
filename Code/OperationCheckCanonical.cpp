@@ -9,7 +9,7 @@ OperationCheckCanonical::OperationCheckCanonical(std::queue<std::wstring>&, cons
 	AppliesToDacl = true;
 }
 
-bool OperationCheckCanonical::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool OperationCheckCanonical::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL& tCurrentAcl, bool&)
 {
 	// sanity check (null acl is considered valid)
 	if (tCurrentAcl == nullptr) return false;

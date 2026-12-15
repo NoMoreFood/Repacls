@@ -10,7 +10,7 @@ OperationCompact::OperationCompact(std::queue<std::wstring>&, const std::wstring
 	AppliesToSacl = true;
 }
 
-bool OperationCompact::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool OperationCompact::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL& tCurrentAcl, bool&)
 {
 	// sanity check
 	if (tCurrentAcl == nullptr) return false;

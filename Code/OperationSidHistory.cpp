@@ -11,7 +11,7 @@ OperationSidHistory::OperationSidHistory(std::queue<std::wstring>&, const std::w
 	AppliesToOwner = true;
 }
 
-SidActionResult OperationSidHistory::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+SidActionResult OperationSidHistory::DetermineSid(const WCHAR* sSdPart, ObjectEntry&, PSID tCurrentSid, PSID& tResultantSid)
 {
 	// lookup the textual name for this account and
 	// return if it is not found

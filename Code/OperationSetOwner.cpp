@@ -32,7 +32,7 @@ OperationSetOwner::OperationSetOwner(std::queue<std::wstring> & oArgList, const 
 	}
 }
 
-SidActionResult OperationSetOwner::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+SidActionResult OperationSetOwner::DetermineSid(const WCHAR* sSdPart, ObjectEntry&, PSID tCurrentSid, PSID& tResultantSid)
 {
 	// only process if sid does not match
 	if (SidMatch(tCurrentSid, tOwnerSid))

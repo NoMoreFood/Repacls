@@ -15,7 +15,7 @@ OperationReport::OperationReport(std::queue<std::wstring> & oArgList, const std:
 		L"Permissions", L"Inheritance", L"Object Type"));
 }
 
-SidActionResult OperationReport::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+SidActionResult OperationReport::DetermineSid(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PSID tCurrentSid, PSID&)
 {
 	// do not report null sids
 	if (tCurrentSid == nullptr) return Nothing;
@@ -36,7 +36,7 @@ SidActionResult OperationReport::DetermineSid(const WCHAR * const sSdPart, Objec
 	return Nothing;
 }
 
-bool OperationReport::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool OperationReport::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PACL& tCurrentAcl, bool&)
 {
 	// do not report null acls
 	if (tCurrentAcl == nullptr) return false;

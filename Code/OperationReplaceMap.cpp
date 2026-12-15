@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationReplaceMap::OperationReplaceMap(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationReplaceMap::OperationReplaceMap(std::queue<std::wstring>& oArgList, const std::wstring&)
 {
 	const auto sSubArgs = ProcessAndCheckArgs(1, oArgList, L'|');
 	ReadAccountMap(sSubArgs.front(), [&](PSID tSearch, PSID tTarget)
@@ -20,7 +20,7 @@ OperationReplaceMap::OperationReplaceMap(std::queue<std::wstring> & oArgList, co
 	if (sSubArgs.size() > 1) ProcessGranularTargetting(sSubArgs.at(1));
 }
 
-SidActionResult OperationReplaceMap::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+SidActionResult OperationReplaceMap::DetermineSid(const WCHAR* sSdPart, ObjectEntry&, PSID tCurrentSid, PSID& tResultantSid)
 {
 	// check if the sid matches the ace
 	const auto oInteractor = oReplaceMap.find(tCurrentSid);

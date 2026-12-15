@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationPath::OperationPath(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationPath::OperationPath(std::queue<std::wstring>& oArgList, const std::wstring&)
 {
 	auto sPath = NextArgument(oArgList);
 

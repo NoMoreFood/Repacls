@@ -8,7 +8,7 @@ OperationFindNullAcl::OperationFindNullAcl(std::queue<std::wstring>&, const std:
 	AppliesToDacl = true;
 }
 
-bool OperationFindNullAcl::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool OperationFindNullAcl::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL& tCurrentAcl, bool&)
 {
 	if (tCurrentAcl == nullptr)
 	{

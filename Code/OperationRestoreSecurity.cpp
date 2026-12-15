@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring>& oArgList, const std::wstring&)
 {
 	// split only at the path separator so conditional expressions can contain pipes
 	ReadInputFile(NextArgument(oArgList), [&](const std::wstring& sLine)
@@ -29,7 +29,7 @@ OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring> & oA
 }
 
 PSECURITY_DESCRIPTOR OperationRestoreSecurity::ProcessSdAction(const std::wstring& sFileName,
-	PSECURITY_DESCRIPTOR tDescriptor)
+	PSECURITY_DESCRIPTOR)
 {
 	const auto oSecInfo = oImportMap.find(sFileName);
 	if (oSecInfo == oImportMap.end())

@@ -10,7 +10,7 @@ OperationRemoveRedundant::OperationRemoveRedundant(std::queue<std::wstring>&, co
 	AppliesToSacl = true;
 }
 
-bool OperationRemoveRedundant::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool OperationRemoveRedundant::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL& tCurrentAcl, bool&)
 {
 	// sanity check
 	if (tCurrentAcl == nullptr) return false;

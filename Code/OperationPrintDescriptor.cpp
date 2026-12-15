@@ -9,7 +9,7 @@ OperationPrintDescriptor::OperationPrintDescriptor(std::queue<std::wstring>&, co
 	AppliesToSd = true;
 }
 
-PSECURITY_DESCRIPTOR OperationPrintDescriptor::ProcessSdAction(const std::wstring& sFileName,
+PSECURITY_DESCRIPTOR OperationPrintDescriptor::ProcessSdAction(const std::wstring&,
 	PSECURITY_DESCRIPTOR tDescriptor)
 {
 	// serialize the current state, including pending component edits
