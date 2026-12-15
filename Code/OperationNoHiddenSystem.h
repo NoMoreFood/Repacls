@@ -7,5 +7,5 @@ class OperationNoHiddenSystem final : public Operation
 public:
 
 	// constructors
-	OperationNoHiddenSystem(std::queue<std::wstring> & oArgList, const std::wstring & sCommand);
+	OperationNoHiddenSystem(std::queue<std::wstring>&, const std::wstring&) noexcept;
 };

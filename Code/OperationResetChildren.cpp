@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationResetChildren::OperationResetChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationResetChildren::OperationResetChildren(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// setup null ace for allowing inheritance
 	InitializeAcl(&tAclNull, sizeof(tAclNull), ACL_REVISION);

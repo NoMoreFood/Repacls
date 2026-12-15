@@ -2,7 +2,7 @@
 #include "DriverKitPartial.h"
 #include "InputOutput.h"
 
-OperationFindNullAcl::OperationFindNullAcl(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationFindNullAcl::OperationFindNullAcl(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;

@@ -3,7 +3,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationCheckCanonical::OperationCheckCanonical(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationCheckCanonical::OperationCheckCanonical(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;

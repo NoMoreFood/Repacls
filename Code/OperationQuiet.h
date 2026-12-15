@@ -7,5 +7,5 @@ class OperationQuiet final : public Operation
 public:
 
 	// constructors
-	OperationQuiet(std::queue<std::wstring> & oArgList, const std::wstring & sCommand);
+	OperationQuiet(std::queue<std::wstring>&, const std::wstring&) noexcept;
 };

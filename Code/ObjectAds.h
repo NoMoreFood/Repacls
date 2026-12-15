@@ -11,6 +11,6 @@ public:
 	void GetChildObjects(ObjectEntry& oEntry) override;
 
 	// constructors
-	ObjectAds(Processor& poProcessor) : Object(poProcessor) {}
+	using Object::Object;
 };
 

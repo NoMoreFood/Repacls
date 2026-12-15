@@ -1,7 +1,7 @@
 #include "OperationQuiet.h"
 #include "InputOutput.h"
 
-OperationQuiet::OperationQuiet(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationQuiet::OperationQuiet(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	InputOutput::InQuietMode() = true;
 }

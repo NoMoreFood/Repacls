@@ -83,10 +83,12 @@ int wmain(int iArgs, WCHAR * aArgs[])
 	const DWORD iVersionSize = GetFileVersionInfoSize(sCurrentExe, nullptr);
 	UINT iQueriedSize = 0;
 	std::vector<BYTE> tVersionInfo(iVersionSize);
-	VS_FIXEDFILEINFO* pVersion = nullptr;
+	void* pValue = nullptr;
 	if (GetFileVersionInfo(sCurrentExe, 0, iVersionSize, tVersionInfo.data()) != 0 &&
-		VerQueryValue(tVersionInfo.data(), L"\\", reinterpret_cast<LPVOID*>(&pVersion), &iQueriedSize) != 0)
+		VerQueryValue(tVersionInfo.data(), L"\\", &pValue, &iQueriedSize) != 0 &&
+		pValue && iQueriedSize >= sizeof(VS_FIXEDFILEINFO))
 	{
+		const auto* pVersion = static_cast<const VS_FIXEDFILEINFO*>(pValue);
 		sVersion = std::to_wstring(HIWORD(pVersion->dwFileVersionMS)) + L"." + std::to_wstring(LOWORD(pVersion->dwFileVersionMS)) + 
 			L"." + std::to_wstring(HIWORD(pVersion->dwFileVersionLS)) + L"." + std::to_wstring(LOWORD(pVersion->dwFileVersionLS));
 	}
@@ -98,20 +100,18 @@ int wmain(int iArgs, WCHAR * aArgs[])
 
 	// collect arguments
 	std::queue<std::wstring> oArgList;
-	for (int iArg = 1; iArg < iArgs; iArg++)
+	if (aArgs && iArgs > 1)
 	{
-		oArgList.emplace(aArgs[iArg]);
+		for (const auto* sArgument : std::span(aArgs, iArgs).subspan(1)) oArgList.emplace(sArgument);
 	}
-
-	// if no parameter was specified, artificially add a help command
-	if (iArgs <= 1) oArgList.emplace(L"/?");
+	else oArgList.emplace(L"/?");
 
 	// flag to track if more than one exclusive operation was specified
 	bool bExclusiveOperation = false;
 
 	// process each argument in the queue
 	std::vector<std::unique_ptr<Operation>> oOperations;
-	std::vector<Operation*> oOperationList;
+	std::vector<std::reference_wrapper<Operation>> oOperationList;
 	while (!oArgList.empty())
 	{
 		// derive the operation based on the current argument
@@ -135,7 +135,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 			bExclusiveOperation |= oOperation->ExclusiveOperation;
 
 			// add to the list of operations 
-			oOperationList.push_back(oOperation.get());
+			oOperationList.emplace_back(*oOperation);
 		}
 	}
 

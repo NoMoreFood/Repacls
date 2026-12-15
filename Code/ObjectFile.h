@@ -13,6 +13,6 @@ public:
 	void GetChildObjects(ObjectEntry& oEntry) override;
 
 	// constructors
-	ObjectFile(Processor& poProcessor) : Object(poProcessor) {}
+	using Object::Object;
 };
 

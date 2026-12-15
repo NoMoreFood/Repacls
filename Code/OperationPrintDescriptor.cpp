@@ -3,7 +3,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationPrintDescriptor::OperationPrintDescriptor(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationPrintDescriptor::OperationPrintDescriptor(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// process the complete descriptor
 	AppliesToSd = true;

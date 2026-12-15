@@ -10,7 +10,7 @@ class Processor final
 protected:
 
 	SECURITY_INFORMATION iInformationToLookup = 0;
-	std::vector<Operation*> oOperationList;
+	std::vector<std::reference_wrapper<Operation>> oOperationList;
 
 	ConcurrentQueue<ObjectEntry> oQueue;
 
@@ -26,5 +26,5 @@ public:
 
 	void AnalyzeSecurity(ObjectEntry& oEntry);
 
-	explicit Processor(std::vector<Operation*> oOperations);
+	explicit Processor(std::vector<std::reference_wrapper<Operation>> oOperations);
 };

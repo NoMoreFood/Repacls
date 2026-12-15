@@ -4,7 +4,7 @@
 #include "InputOutput.h"
 #include <vector>
 
-OperationCanonicalizeAcls::OperationCanonicalizeAcls(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationCanonicalizeAcls::OperationCanonicalizeAcls(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;

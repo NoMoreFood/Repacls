@@ -2,15 +2,15 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-Processor::Processor(std::vector<Operation*> oOperations) : oOperationList(std::move(oOperations))
+Processor::Processor(std::vector<std::reference_wrapper<Operation>> oOperations) : oOperationList(std::move(oOperations))
 {
 	// request each part once, including every part needed by a descriptor reader
-	for (const auto* oOperation : oOperationList)
+	for (const Operation& oOperation : oOperationList)
 	{
-		if (oOperation->AppliesToDacl || oOperation->AppliesToSd) iInformationToLookup |= DACL_SECURITY_INFORMATION;
-		if (oOperation->AppliesToSacl || oOperation->AppliesToSd) iInformationToLookup |= SACL_SECURITY_INFORMATION;
-		if (oOperation->AppliesToOwner || oOperation->AppliesToSd) iInformationToLookup |= OWNER_SECURITY_INFORMATION;
-		if (oOperation->AppliesToGroup || oOperation->AppliesToSd) iInformationToLookup |= GROUP_SECURITY_INFORMATION;
+		if (oOperation.AppliesToDacl || oOperation.AppliesToSd) iInformationToLookup |= DACL_SECURITY_INFORMATION;
+		if (oOperation.AppliesToSacl || oOperation.AppliesToSd) iInformationToLookup |= SACL_SECURITY_INFORMATION;
+		if (oOperation.AppliesToOwner || oOperation.AppliesToSd) iInformationToLookup |= OWNER_SECURITY_INFORMATION;
+		if (oOperation.AppliesToGroup || oOperation.AppliesToSd) iInformationToLookup |= GROUP_SECURITY_INFORMATION;
 	}
 }
 
@@ -22,11 +22,13 @@ void Processor::AnalyzeSecurity(ObjectEntry& oEntry)
 	// associate system errors with the current object before continuing the scan
 	auto ReportError = [](const WCHAR* sMessage, DWORD iError)
 	{
-		SmartPointer<WCHAR*, LocalFree> sError;
-		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-			FORMAT_MESSAGE_IGNORE_INSERTS | FORMAT_MESSAGE_MAX_WIDTH_MASK, nullptr, iError, 0,
-			reinterpret_cast<LPWSTR>(&sError), 0, nullptr);
-		InputOutput::AddError(sMessage, sError.IsValid() ? *sError : L"");
+		// FormatMessage limits a system message to 64 KiB.
+		constexpr DWORD iCapacity = 32768;
+		std::wstring sError(iCapacity, L'\0');
+		const auto iLength = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS |
+			FORMAT_MESSAGE_MAX_WIDTH_MASK, nullptr, iError, 0, sError.data(), iCapacity, nullptr);
+		sError.resize(iLength);
+		InputOutput::AddError(sMessage, sError);
 		InputOutput::WriteToScreen();
 	};
 
@@ -70,43 +72,43 @@ void Processor::AnalyzeSecurity(ObjectEntry& oEntry)
 
 	SECURITY_INFORMATION iCommit = 0;
 	bool bSetProtection = false;
-	for (auto* oOperation : oOperationList)
+	for (Operation& oOperation : oOperationList)
 	{
-		if (oOperation->AppliesToChildrenOnly && oEntry.Depth == 0) continue;
-		if (oOperation->AppliesToObject) oOperation->ProcessObjectAction(oEntry);
+		if (oOperation.AppliesToChildrenOnly && oEntry.Depth == 0) continue;
+		if (oOperation.AppliesToObject) oOperation.ProcessObjectAction(oEntry);
 
 		// make edited components explicit in the descriptor
-		if (oOperation->AppliesToDacl && oOperation->ProcessAclAction(L"DACL", oEntry, tCurrent.Dacl, bOwnDacl))
+		if (oOperation.AppliesToDacl && oOperation.ProcessAclAction(L"DACL", oEntry, tCurrent.Dacl, bOwnDacl))
 		{
 			iCommit |= DACL_SECURITY_INFORMATION;
 			tCurrent.Control |= SE_DACL_PRESENT;
 			tCurrent.Control &= ~SE_DACL_DEFAULTED;
 		}
-		if (oOperation->AppliesToSacl && oOperation->ProcessAclAction(L"SACL", oEntry, tCurrent.Sacl, bOwnSacl))
+		if (oOperation.AppliesToSacl && oOperation.ProcessAclAction(L"SACL", oEntry, tCurrent.Sacl, bOwnSacl))
 		{
 			iCommit |= SACL_SECURITY_INFORMATION;
 			tCurrent.Control |= SE_SACL_PRESENT;
 			tCurrent.Control &= ~SE_SACL_DEFAULTED;
 		}
-		if (oOperation->AppliesToOwner && oOperation->ProcessSidAction(L"OWNER", oEntry, tCurrent.Owner))
+		if (oOperation.AppliesToOwner && oOperation.ProcessSidAction(L"OWNER", oEntry, tCurrent.Owner))
 		{
 			iCommit |= OWNER_SECURITY_INFORMATION;
 			tCurrent.Control &= ~SE_OWNER_DEFAULTED;
 		}
-		if (oOperation->AppliesToGroup && oOperation->ProcessSidAction(L"GROUP", oEntry, tCurrent.Group))
+		if (oOperation.AppliesToGroup && oOperation.ProcessSidAction(L"GROUP", oEntry, tCurrent.Group))
 		{
 			iCommit |= GROUP_SECURITY_INFORMATION;
 			tCurrent.Control &= ~SE_GROUP_DEFAULTED;
 		}
-		if (oOperation->EnableInheritance)
+		if (oOperation.EnableInheritance)
 		{
 			tCurrent.Control &= ~(SE_DACL_PROTECTED | SE_SACL_PROTECTED);
 			bSetProtection = true;
 		}
-		if (!oOperation->AppliesToSd) continue;
+		if (!oOperation.AppliesToSd) continue;
 
 		// a restore supersedes earlier edits, absent identities leave the stored owner or group unchanged
-		auto tReplacement = oOperation->ProcessSdAction(oEntry.Name, &tCurrent);
+		auto tReplacement = oOperation.ProcessSdAction(oEntry.Name, &tCurrent);
 		if (!tReplacement) continue;
 		ReleaseAcls();
 		tStorage = tReplacement;

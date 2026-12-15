@@ -450,8 +450,8 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor processor({ before.get(), grant.get(), owner.get(), group.get(), audit.get(), after.get(),
-		extraGrant.get(), &capture });
+	Processor processor({ *before, *grant, *owner, *group, *audit, *after,
+		*extraGrant, capture });
 	processor.AnalyzeSecurity(entry);
 	const auto original = ReadBackup(beforePath);
 	const auto updated = ReadBackup(afterPath);
@@ -469,7 +469,7 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 	// granting access to a null DACL must publish the newly present ACL
 	InitialDescriptor = L"O:SYG:SYD:NO_ACCESS_CONTROL";
 	CaptureDescriptor nullCapture;
-	Processor nullProcessor({ grant.get(), &nullCapture });
+	Processor nullProcessor({ *grant, nullCapture });
 	nullProcessor.AnalyzeSecurity(entry);
 	Require(nullCapture.Snapshots[0].find(L"(A;;FR;;;WD)") != std::wstring::npos &&
 		nullCapture.Snapshots[0].find(L"NO_ACCESS_CONTROL") == std::wstring::npos, "Publish replacement of a null DACL");
@@ -498,7 +498,7 @@ void CheckRestoreProtection(const std::wstring& directory)
 			entry.Name = L"regression";
 			entry.ObjectType = SE_FILE_OBJECT;
 			entry.Depth = 1;
-			Processor processor({ grant.get(), restore.get(), &capture });
+			Processor processor({ *grant, *restore, capture });
 			processor.AnalyzeSecurity(entry);
 			const DWORD daclFlags = PROTECTED_DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
 			const DWORD saclFlags = PROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_SACL_SECURITY_INFORMATION;
@@ -513,7 +513,7 @@ void CheckRestoreProtection(const std::wstring& directory)
 
 			// the last inheritance operation governs both commit flags and descriptor readers
 			CaptureDescriptor inheritedCapture;
-			Processor inheritedProcessor({ restore.get(), inherit.get(), &inheritedCapture });
+			Processor inheritedProcessor({ *restore, *inherit, inheritedCapture });
 			inheritedProcessor.AnalyzeSecurity(entry);
 			Require((CommittedInformation & daclFlags) == UNPROTECTED_DACL_SECURITY_INFORMATION &&
 				(CommittedInformation & saclFlags) == UNPROTECTED_SACL_SECURITY_INFORMATION, "Later inheritance wins");
@@ -534,7 +534,7 @@ void CheckRestoreProtection(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor absentProcessor({ restoreAbsent.get(), &absentCapture });
+	Processor absentProcessor({ *restoreAbsent, absentCapture });
 	absentProcessor.AnalyzeSecurity(entry);
 	Require(absentProcessor.ItemsUpdatedSuccess == 1ull && !InputOutput::HadErrors(), "Restore absent ACLs safely");
 	InitialDescriptor.clear();
@@ -571,11 +571,11 @@ void CheckMissingRestoredIdentities(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor processor({ restore.get(), find.get(), replace.get() });
+	Processor processor({ *restore, *find, *replace });
 	processor.AnalyzeSecurity(entry);
 	Require(!(CommittedInformation & (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)),
 		"Restoring absent identities does not attempt to clear the owner or group");
-	Processor ownerProcessor({ restore.get(), owner.get() });
+	Processor ownerProcessor({ *restore, *owner });
 	ownerProcessor.AnalyzeSecurity(entry);
 	Require((CommittedInformation & OWNER_SECURITY_INFORMATION) && !InputOutput::HadErrors(),
 		"SetOwner fills an absent restored owner");
@@ -625,7 +625,7 @@ void CheckRegistryDeletion()
 	Require(RegCreateKeyEx(HKEY_CURRENT_USER, entry.NameExtended.c_str(), 0, nullptr, 0,
 		KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS, "Create registry enumeration fixture");
 	DeleteRegistryEntry remove;
-	Processor processor({ &remove });
+	Processor processor({ remove });
 	ObjectRegistry registry(processor);
 	InputOutput::HadErrors() = false;
 	registry.GetChildObjects(entry);
@@ -642,7 +642,7 @@ void CheckSecurityReadFailure(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = directory + L"\\missing-security-target";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor processor({ find.get() });
+	Processor processor({ *find });
 	processor.AnalyzeSecurity(entry);
 	Require(processor.ItemsReadFailures == 1ull && InputOutput::HadErrors(), "Record security read failures");
 }

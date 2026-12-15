@@ -3,7 +3,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
+OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;

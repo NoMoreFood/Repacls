@@ -148,11 +148,11 @@ public:
 	bool EnableInheritance = false;
 
 	// descriptor readers return null, a restore returns a separately owned replacement
-	virtual PSECURITY_DESCRIPTOR ProcessSdAction(const std::wstring&, PSECURITY_DESCRIPTOR) { return nullptr; }
+	virtual PSECURITY_DESCRIPTOR ProcessSdAction(const std::wstring&, PSECURITY_DESCRIPTOR) noexcept(false) { return nullptr; }
 	virtual bool ProcessAclAction(const WCHAR * sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement);
 	bool ProcessSidAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PSID& tCurrentSid);
-	virtual SidActionResult DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid) { return Nothing; }
-	virtual void ProcessObjectAction(ObjectEntry & tObjectEntry) { }
+	virtual SidActionResult DetermineSid(const WCHAR*, ObjectEntry&, PSID, PSID&) noexcept(false) { return Nothing; }
+	virtual void ProcessObjectAction(ObjectEntry&) noexcept(false) {}
 	static PSID GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept;
 
 	static std::unique_ptr<Operation> CreateInstance(std::queue<std::wstring>& oArgList);
