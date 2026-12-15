@@ -5,8 +5,6 @@
 #include <climits>
 #include <string_view>
 
-ClassFactory<OperationLocateText> OperationLocateText::RegisteredFactory(GetCommand());
-
 OperationLocateText::OperationLocateText(std::queue<std::wstring>& oArgList, const std::wstring& sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

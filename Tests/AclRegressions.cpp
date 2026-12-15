@@ -28,7 +28,7 @@ std::unique_ptr<Operation> MakeOperation(std::initializer_list<std::wstring> arg
 {
 	std::queue<std::wstring> queue;
 	for (const auto& argument : arguments) queue.push(argument);
-	return std::unique_ptr<Operation>(FactoryPlant::CreateInstance(queue));
+	return Operation::CreateInstance(queue);
 }
 
 std::wstring Describe(PSECURITY_DESCRIPTOR descriptor, SECURITY_INFORMATION information)

@@ -5,9 +5,7 @@
 class OperationRemoveDomain final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"RemoveDomain"; }
-	static ClassFactory<OperationRemoveDomain> RegisteredFactory;
 
 	// operation specific
 	PSID tDomainSid = nullptr;

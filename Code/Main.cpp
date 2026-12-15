@@ -119,12 +119,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 	while (!oArgList.empty())
 	{
 		// derive the operation based on the current argument
-		Operation * oOperation = FactoryPlant::CreateInstance(oArgList);
-
-		// validate the operation was found although this
-		// should never happen since the factory itself will complain
-		if (oOperation == nullptr) std::exit(-1);
-		oOperations.emplace_back(oOperation);
+		const auto& oOperation = oOperations.emplace_back(Operation::CreateInstance(oArgList));
 
 		// add to the processing list if there is an actionable security element
 		if (oOperation->AppliesToDacl ||
@@ -149,7 +144,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 			bFetchGroup |= oOperation->AppliesToGroup;
 
 			// add to the list of operations 
-			oOperationList.push_back(oOperation);
+			oOperationList.push_back(oOperation.get());
 		}
 	}
 

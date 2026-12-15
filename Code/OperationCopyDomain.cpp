@@ -3,8 +3,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationCopyDomain> OperationCopyDomain::RegisteredFactory(GetCommand());
-
 OperationCopyDomain::OperationCopyDomain(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

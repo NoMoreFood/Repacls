@@ -3,8 +3,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationRemoveRedundant> OperationRemoveRedundant::RegisteredFactory(GetCommand());
-
 OperationRemoveRedundant::OperationRemoveRedundant(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// flag this as being an ace-level action

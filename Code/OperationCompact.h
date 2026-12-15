@@ -4,11 +4,6 @@
 
 class OperationCompact final : public Operation
 {
-
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"Compact"; }
-	static ClassFactory<OperationCompact> RegisteredFactory;
-
 public:
 
 	// overrides

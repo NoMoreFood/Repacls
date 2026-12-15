@@ -6,10 +6,6 @@
 class OperationAddAccountIfMissing final : public Operation
 {
 
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"AddAccountIfMissing"; }
-	static ClassFactory<OperationAddAccountIfMissing> RegisteredFactory;
-
 	// operation specific
 	OperationGrantDenyPerms * oDelegate;
 

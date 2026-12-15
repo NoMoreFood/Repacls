@@ -5,9 +5,7 @@
 class OperationRemoveOrphan final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"RemoveOrphans"; }
-	static ClassFactory<OperationRemoveOrphan> RegisteredFactory;
 
 	// operation specific
 	PSID tDomainSid = nullptr;

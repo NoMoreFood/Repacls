@@ -5,10 +5,6 @@
 class OperationRestoreSecurity final : public Operation
 {
 
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"RestoreSecurity"; }
-	static ClassFactory<OperationRestoreSecurity> RegisteredFactory;
-
 	std::map<std::wstring, std::vector<BYTE>> oImportMap;
 	std::wstring sFile;
 

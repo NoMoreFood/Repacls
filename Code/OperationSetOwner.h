@@ -5,9 +5,7 @@
 class OperationSetOwner final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"SetOwner"; }
-	static ClassFactory<OperationSetOwner> RegisteredFactory;
 
 	// operation specific
 	PSID tOwnerSid = nullptr;

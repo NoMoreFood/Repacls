@@ -7,9 +7,7 @@
 class OperationLocateText final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"LocateText"; }
-	static ClassFactory<OperationLocateText> RegisteredFactory;
 
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;

@@ -1,8 +1,132 @@
 #include "Operation.h"
+#include "OperationBackupSecurity.h"
+#include "OperationCanonicalizeAcls.h"
+#include "OperationCheckCanonical.h"
+#include "OperationCompact.h"
+#include "OperationCopyMap.h"
+#include "OperationDepth.h"
+#include "OperationDomainPaths.h"
+#include "OperationFindAccount.h"
+#include "OperationFindDomain.h"
+#include "OperationFindNullAcl.h"
+#include "OperationAddAccountIfMissing.h"
+#include "OperationGrantDenyPerms.h"
+#include "OperationHelp.h"
+#include "OperationInheritChildren.h"
+#include "OperationLocate.h"
+#include "OperationLocateHash.h"
+#include "OperationLocateShortcut.h"
+#include "OperationLocateText.h"
+#include "OperationLog.h"
+#include "OperationCopyDomain.h"
+#include "OperationMoveDomain.h"
+#include "OperationNoHiddenSystem.h"
+#include "OperationPath.h"
+#include "OperationPathList.h"
+#include "OperationPathMode.h"
+#include "OperationPrintDescriptor.h"
+#include "OperationQuiet.h"
+#include "OperationRemoveAccount.h"
+#include "OperationRemoveOrphan.h"
+#include "OperationRemoveDomain.h"
+#include "OperationRemoveRedundant.h"
+#include "OperationRemoveStreams.h"
+#include "OperationReplaceAccount.h"
+#include "OperationReplaceMap.h"
+#include "OperationReport.h"
+#include "OperationResetChildren.h"
+#include "OperationRestoreSecurity.h"
+#include "OperationSetOwner.h"
+#include "OperationSharePaths.h"
+#include "OperationSidHistory.h"
+#include "OperationThreads.h"
+#include "OperationWhatIf.h"
 #include "InputOutput.h"
 #include "Helpers.h"
 
 #include <regex>
+
+template<typename T>
+static std::unique_ptr<Operation> CreateOperation(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
+{
+	return std::make_unique<T>(oArgList, sCommand);
+}
+
+std::unique_ptr<Operation> Operation::CreateInstance(std::queue<std::wstring>& oArgList)
+{
+	// Map each supported command and alias to its operation.
+	struct Command
+	{
+		const WCHAR* Name;
+		std::unique_ptr<Operation> (*Create)(std::queue<std::wstring>&, const std::wstring&);
+	};
+	static constexpr Command aCommands[] =
+	{
+		{ L"?", CreateOperation<OperationHelp> },
+		{ L"AddAccountIfMissing", CreateOperation<OperationAddAccountIfMissing> },
+		{ L"BackupSecurity", CreateOperation<OperationBackupSecurity> },
+		{ L"CanonicalizeAcls", CreateOperation<OperationCanonicalizeAcls> },
+		{ L"CheckCanonical", CreateOperation<OperationCheckCanonical> },
+		{ L"Compact", CreateOperation<OperationCompact> },
+		{ L"CopyDomain", CreateOperation<OperationCopyDomain> },
+		{ L"CopyMap", CreateOperation<OperationCopyMap> },
+		{ L"DenyPerms", CreateOperation<OperationGrantDenyPerms> },
+		{ L"DomainPaths", CreateOperation<OperationDomainPaths> },
+		{ L"DomainPathsWithSite", CreateOperation<OperationDomainPaths> },
+		{ L"FindAccount", CreateOperation<OperationFindAccount> },
+		{ L"FindDomain", CreateOperation<OperationFindDomain> },
+		{ L"FindNullAcl", CreateOperation<OperationFindNullAcl> },
+		{ L"GrantPerms", CreateOperation<OperationGrantDenyPerms> },
+		{ L"H", CreateOperation<OperationHelp> },
+		{ L"Help", CreateOperation<OperationHelp> },
+		{ L"InheritChildren", CreateOperation<OperationInheritChildren> },
+		{ L"Locate", CreateOperation<OperationLocate> },
+		{ L"LocateHash", CreateOperation<OperationLocateHash> },
+		{ L"LocateShortcut", CreateOperation<OperationLocateShortcut> },
+		{ L"LocateText", CreateOperation<OperationLocateText> },
+		{ L"Log", CreateOperation<OperationLog> },
+		{ L"MaxDepth", CreateOperation<OperationDepth> },
+		{ L"MoveDomain", CreateOperation<OperationMoveDomain> },
+		{ L"NoHiddenSystem", CreateOperation<OperationNoHiddenSystem> },
+		{ L"Path", CreateOperation<OperationPath> },
+		{ L"PathList", CreateOperation<OperationPathList> },
+		{ L"PathMode", CreateOperation<OperationPathMode> },
+		{ L"PrintDescriptor", CreateOperation<OperationPrintDescriptor> },
+		{ L"Quiet", CreateOperation<OperationQuiet> },
+		{ L"RemoveAccount", CreateOperation<OperationRemoveAccount> },
+		{ L"RemoveDomain", CreateOperation<OperationRemoveDomain> },
+		{ L"RemoveOrphans", CreateOperation<OperationRemoveOrphan> },
+		{ L"RemoveRedundant", CreateOperation<OperationRemoveRedundant> },
+		{ L"RemoveStreams", CreateOperation<OperationRemoveStreams> },
+		{ L"RemoveStreamsByName", CreateOperation<OperationRemoveStreams> },
+		{ L"ReplaceAccount", CreateOperation<OperationReplaceAccount> },
+		{ L"ReplaceMap", CreateOperation<OperationReplaceMap> },
+		{ L"Report", CreateOperation<OperationReport> },
+		{ L"ResetChildren", CreateOperation<OperationResetChildren> },
+		{ L"RestoreSecurity", CreateOperation<OperationRestoreSecurity> },
+		{ L"SetOwner", CreateOperation<OperationSetOwner> },
+		{ L"SharePaths", CreateOperation<OperationSharePaths> },
+		{ L"Threads", CreateOperation<OperationThreads> },
+		{ L"UpdateHistoricalSids", CreateOperation<OperationSidHistory> },
+		{ L"WhatIf", CreateOperation<OperationWhatIf> },
+	};
+
+	// Accept slash or dash prefixes and pass the canonical spelling to each operation.
+	auto sCommand = NextArgument(oArgList);
+	if (sCommand.front() == L'/' || sCommand.front() == L'-')
+	{
+		sCommand.erase(0, 1);
+		for (const auto& tCommand : aCommands)
+		{
+			if (_wcsicmp(sCommand.c_str(), tCommand.Name) == 0)
+				return tCommand.Create(oArgList, tCommand.Name);
+		}
+		ConvertToUpper(sCommand);
+	}
+
+	Print(L"ERROR: Unrecognized parameter '{}'", sCommand);
+	std::exit(-1);
+}
 
 PSID Operation::GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept
 {
@@ -237,4 +361,18 @@ void Operation::ProcessGranularTargetting(std::wstring sScope)
 			std::exit(-1);
 		}
 	}
+}
+
+std::wstring Operation::NextArgument(std::queue<std::wstring>& oArgList)
+{
+	// keep paths and regular expressions intact
+	if (oArgList.empty() || oArgList.front().empty())
+	{
+		Print(L"ERROR: An option that was specified is missing a required parameter.");
+		std::exit(-1);
+	}
+
+	auto sValue = std::move(oArgList.front());
+	oArgList.pop();
+	return sValue;
 }

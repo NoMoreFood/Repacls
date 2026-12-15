@@ -4,11 +4,6 @@
 
 class OperationWhatIf final : public Operation
 {
-
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"WhatIf"; }
-	static ClassFactory<OperationWhatIf> RegisteredFactory;
-
 public:
 
 	// constructors

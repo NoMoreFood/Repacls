@@ -20,9 +20,6 @@
 
 #include <regex>
 
-ClassFactory<OperationDomainPaths> OperationDomainPaths::RegisteredFactory(GetCommand());
-ClassFactory<OperationDomainPaths> OperationDomainPaths::RegisteredFactorySite(GetCommandSite());
-
 OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, const std::wstring& sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

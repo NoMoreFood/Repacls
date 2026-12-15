@@ -6,9 +6,7 @@
 class OperationBackupSecurity final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"BackupSecurity"; }
-	static ClassFactory<OperationBackupSecurity> RegisteredFactory;
 
 	SmartPointer<HANDLE> hFile{ CloseHandle };
 	std::wstring sFile;

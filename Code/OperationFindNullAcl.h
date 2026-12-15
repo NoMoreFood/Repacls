@@ -4,11 +4,6 @@
 
 class OperationFindNullAcl final : public Operation
 {
-
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"FindNullAcl"; }
-	static ClassFactory<OperationFindNullAcl> RegisteredFactory;
-
 public:
 
 	// overrides

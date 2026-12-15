@@ -7,9 +7,7 @@
 class OperationLocateShortcut final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"LocateShortcut"; }
-	static ClassFactory<OperationLocateShortcut> RegisteredFactory;
 
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;

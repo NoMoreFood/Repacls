@@ -3,8 +3,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationInheritChildren> OperationInheritChildren::RegisteredFactory(GetCommand());
-
 OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// flag this as being an ace-level action

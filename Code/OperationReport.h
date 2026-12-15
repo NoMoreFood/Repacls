@@ -7,9 +7,7 @@
 class OperationReport final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"Report"; }
-	static ClassFactory<OperationReport> RegisteredFactory;
 
 	// operation specific
 	HANDLE hReportFile = INVALID_HANDLE_VALUE;

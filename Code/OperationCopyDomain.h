@@ -5,9 +5,7 @@
 class OperationCopyDomain final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"CopyDomain"; }
-	static ClassFactory<OperationCopyDomain> RegisteredFactory;
 
 	// operation specific
 	PSID tSourceDomain = nullptr;

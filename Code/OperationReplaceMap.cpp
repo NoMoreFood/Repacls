@@ -6,8 +6,6 @@
 #include <locale>
 #include <codecvt>
 
-ClassFactory<OperationReplaceMap> OperationReplaceMap::RegisteredFactory(GetCommand());
-
 OperationReplaceMap::OperationReplaceMap(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

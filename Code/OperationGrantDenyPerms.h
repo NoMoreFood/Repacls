@@ -5,11 +5,7 @@
 class OperationGrantDenyPerms final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommandAdd() { return L"GrantPerms"; }
-	static std::wstring GetCommandDeny() { return L"DenyPerms"; }
-	static ClassFactory<OperationGrantDenyPerms> RegisteredFactoryGrant;
-	static ClassFactory<OperationGrantDenyPerms> RegisteredFactoryDeny;
 
 	// operation specific
 	EXPLICIT_ACCESS tEa;

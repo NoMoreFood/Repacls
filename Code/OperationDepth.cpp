@@ -1,8 +1,6 @@
 #include "OperationDepth.h"
 #include "Helpers.h"
 
-ClassFactory<OperationDepth> OperationDepth::RegisteredFactory(GetCommand());
-
 OperationDepth::OperationDepth(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

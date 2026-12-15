@@ -282,7 +282,6 @@
     <ClInclude Include="..\Code\OperationCheckCanonical.h" />
     <ClInclude Include="..\Code\OperationCompact.h" />
     <ClInclude Include="..\Code\OperationBackupSecurity.h" />
-    <ClInclude Include="..\Code\OperationFactory.h" />
     <ClInclude Include="..\Code\OperationFindAccount.h" />
     <ClInclude Include="..\Code\Operation.h" />
     <ClInclude Include="..\Code\OperationFindDomain.h" />

@@ -4,11 +4,6 @@
 
 class OperationPath final : public Operation
 {
-
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"Path"; }
-	static ClassFactory<OperationPath> RegisteredFactory;
-
 public:
 
 	// constructors

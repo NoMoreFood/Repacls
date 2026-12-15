@@ -2,8 +2,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationResetChildren> OperationResetChildren::RegisteredFactory(GetCommand());
-
 OperationResetChildren::OperationResetChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// setup null ace for allowing inheritance

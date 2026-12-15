@@ -6,10 +6,6 @@
 class OperationReplaceMap final : public Operation
 {
 
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"ReplaceMap"; }
-	static ClassFactory<OperationReplaceMap> RegisteredFactory;
-
 	// operation specific
 	std::map<PSID, PSID, SidCompare> oReplaceMap;
 

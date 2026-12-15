@@ -2,8 +2,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationLocate> OperationLocate::RegisteredFactory(GetCommand());
-
 OperationLocate::OperationLocate(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

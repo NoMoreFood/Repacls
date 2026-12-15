@@ -2,8 +2,6 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-ClassFactory<OperationThreads> OperationThreads::RegisteredFactory(GetCommand());
-
 OperationThreads::OperationThreads(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// exit if there are not enough arguments to parse

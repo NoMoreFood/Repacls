@@ -6,9 +6,7 @@
 class OperationLog final : public Operation
 {
 
-	// statics used by command registration utility
 	static std::wstring GetCommand() { return L"Log"; }
-	static ClassFactory<OperationLog> RegisteredFactory;
 
 	static SmartPointer<HANDLE> hLogHandle;
 

@@ -5,8 +5,6 @@
 #include <locale>
 #include <mutex>
 
-ClassFactory<OperationLog> OperationLog::RegisteredFactory(GetCommand());
-
 SmartPointer<HANDLE> OperationLog::hLogHandle(CloseHandle);
 
 OperationLog::OperationLog(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)

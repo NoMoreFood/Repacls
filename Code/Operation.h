@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cwchar>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <format>
 #include <iostream>
@@ -113,6 +114,7 @@ class Operation
 {
 protected:
 
+	static std::wstring NextArgument(std::queue<std::wstring>& oArgList);
 	static std::vector<std::wstring> SplitArgs(std::wstring sInput, const std::wstring & sDelimiter);
 	static std::vector<std::wstring> ProcessAndCheckArgs(int iArgsRequired, std::queue<std::wstring> & oArgList, const std::wstring & sDelimiter = L":");
 	void ProcessGranularTargetting(std::wstring sScope);
@@ -140,8 +142,7 @@ public:
 	virtual void ProcessObjectAction(ObjectEntry & tObjectEntry) { }
 	static PSID GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept;
 
+	static std::unique_ptr<Operation> CreateInstance(std::queue<std::wstring>& oArgList);
 	Operation(std::queue<std::wstring> & oArgList) noexcept;
 	virtual ~Operation() { if (DefaultSidWhenEmpty != nullptr) FreeSid(DefaultSidWhenEmpty); }
 };
-
-#include "OperationFactory.h"

@@ -5,10 +5,6 @@
 class OperationResetChildren final : public Operation
 {
 
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"ResetChildren"; }
-	static ClassFactory<OperationResetChildren> RegisteredFactory;
-
 	// used for clearing out explicit aces
 	ACL tAclNull = { 0, 0, 0, 0, 0 };
 

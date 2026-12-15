@@ -4,11 +4,6 @@
 
 class OperationPrintDescriptor final : public Operation
 {
-
-	// statics used by command registration utility
-	static std::wstring GetCommand() { return L"PrintDescriptor"; }
-	static ClassFactory<OperationPrintDescriptor> RegisteredFactory;
-
 public:
 
 	// overrides

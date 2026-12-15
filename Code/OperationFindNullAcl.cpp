@@ -2,8 +2,6 @@
 #include "DriverKitPartial.h"
 #include "InputOutput.h"
 
-ClassFactory<OperationFindNullAcl> OperationFindNullAcl::RegisteredFactory(GetCommand());
-
 OperationFindNullAcl::OperationFindNullAcl(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
 {
 	// flag this as being an ace-level action
