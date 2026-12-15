@@ -9,7 +9,6 @@
 #include "OperationFindAccount.h"
 #include "OperationFindDomain.h"
 #include "OperationFindNullAcl.h"
-#include "OperationAddAccountIfMissing.h"
 #include "OperationGrantDenyPerms.h"
 #include "OperationHelp.h"
 #include "OperationInheritChildren.h"
@@ -64,7 +63,7 @@ std::unique_ptr<Operation> Operation::CreateInstance(std::queue<std::wstring>& o
 	static constexpr Command aCommands[] =
 	{
 		{ L"?", CreateOperation<OperationHelp> },
-		{ L"AddAccountIfMissing", CreateOperation<OperationAddAccountIfMissing> },
+		{ L"AddAccountIfMissing", CreateOperation<OperationGrantDenyPerms> },
 		{ L"BackupSecurity", CreateOperation<OperationBackupSecurity> },
 		{ L"CanonicalizeAcls", CreateOperation<OperationCanonicalizeAcls> },
 		{ L"CheckCanonical", CreateOperation<OperationCheckCanonical> },

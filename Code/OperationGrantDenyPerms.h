@@ -5,10 +5,8 @@
 class OperationGrantDenyPerms final : public Operation
 {
 
-	static std::wstring GetCommandAdd() { return L"GrantPerms"; }
-
 	// operation specific
-	EXPLICIT_ACCESS tEa;
+	EXPLICIT_ACCESS tEa{};
 	std::wstring sIdentity;
 	std::wstring sPerms;
 

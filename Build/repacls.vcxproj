@@ -207,7 +207,6 @@
     <ClCompile Include="..\Code\ObjectFile.cpp" />
     <ClCompile Include="..\Code\ObjectRegistry.cpp" />
     <ClCompile Include="..\Code\Operation.cpp" />
-    <ClCompile Include="..\Code\OperationAddAccountIfMissing.cpp" />
     <ClCompile Include="..\Code\OperationCopyMap.cpp" />
     <ClCompile Include="..\Code\OperationDepth.cpp" />
     <ClCompile Include="..\Code\OperationGrantDenyPerms.cpp" />
@@ -278,7 +277,6 @@
     <ClInclude Include="..\Code\OperationReplaceMap.h" />
     <ClInclude Include="..\Code\OperationRestoreSecurity.h" />
     <ClInclude Include="..\Code\OperationSharePaths.h" />
-    <ClInclude Include="..\Code\OperationAddAccountIfMissing.h" />
     <ClInclude Include="..\Code\OperationCheckCanonical.h" />
     <ClInclude Include="..\Code\OperationCompact.h" />
     <ClInclude Include="..\Code\OperationBackupSecurity.h" />

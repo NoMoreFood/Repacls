@@ -235,11 +235,30 @@ try {
 
     # Parsing invalid permissions must not apply the valid prefix to an actual file.
     $before = (Get-Acl -LiteralPath $textFile).Sddl
-    foreach ($permissions in @('(R)garbage', '(R)(W', '(R) (W)')) {
+    foreach ($permissions in @('(R)garbage', '(R)(W', '(R) (W)', '(R):extra', '(CI)')) {
         $result = Invoke-Repacls '/Path' $textFile '/GrantPerms' "S-1-1-0:$permissions" '/Threads' '1'
         Assert-That ($result.ExitCode -ne 0 -and (Get-Acl -LiteralPath $textFile).Sddl -eq $before) `
             "Malformed permissions $permissions leave security unchanged"
     }
+
+    # A grant made through the full-control alias is visible to later operations in the same preview.
+    $result = Invoke-Repacls '/Path' $textFile '/AddAccountIfMissing' 'S-1-1-0' '/FindAccount' 'S-1-1-0:DACL' '/WhatIf'
+    Assert-That ($result.ExitCode -eq 0 -and $result.Output -match 'Found identifier' -and
+        (Get-Acl -LiteralPath $textFile).Sddl -eq $before) 'WhatIf exposes pending grants without persisting them'
+
+    # Exercise the real Windows DACL commit boundary without needing ownership or audit privileges.
+    $aclFile = Join-Path $testRoot 'permissions.txt'
+    [IO.File]::WriteAllText($aclFile, 'fixture')
+    $result = Invoke-Repacls '/Path' $aclFile '/GrantPerms' 'S-1-5-32-546:(R)' `
+        '/ReplaceAccount' 'S-1-5-32-546:S-1-5-11:DACL'
+    $rules = (Get-Acl -LiteralPath $aclFile).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
+    Assert-That ($result.ExitCode -eq 0 -and $result.Output -match 'Update Successes: 1' -and
+        @($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-546' }).Count -eq 0 -and
+        @($rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-11' -and
+            [int]$_.FileSystemRights -eq 0x120089 }).Count -eq 1) 'Grant and replacement persist in one DACL update'
+    $result = Invoke-Repacls '/Path' $aclFile '/GrantPerms' 'S-1-5-11:(R)'
+    Assert-That ($result.ExitCode -eq 0 -and $result.Output -match 'Update Successes: 0') `
+        'Repeating a persisted grant avoids an unnecessary write'
 
     # A depth-limited scan does not need permission to list excluded children.
     $depthDirectory = Join-Path $testRoot 'depth-limited'

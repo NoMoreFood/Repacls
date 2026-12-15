@@ -4,56 +4,35 @@
 #include "Helpers.h"
 
 #include <map>
-#include <regex>
 
 OperationGrantDenyPerms::OperationGrantDenyPerms(std::queue<std::wstring>& oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(2, oArgList);
-
-	// store off variables for reporting later
-	sIdentity = sSubArgs.at(0);
-	sPerms = sSubArgs.at(1);
-	
-	// constructor extract the list of perm strings
+	// AddAccountIfMissing grants inheritable full control
+	const bool bMissing = sCommand == L"AddAccountIfMissing";
+	const bool bDeny = sCommand == L"DenyPerms";
+	const auto sArgs = NextArgument(oArgList);
+	const auto iColon = sArgs.find(L':');
+	if (bMissing != (iColon == std::wstring::npos) || !iColon)
+	{
+		Print(L"ERROR: Invalid account or permissions for parameter '{}'.", sCommand);
+		std::exit(-1);
+	}
+	sIdentity = sArgs.substr(0, iColon);
+	sPerms = bMissing ? L"(OI)(CI)(F)" : sArgs.substr(iColon + 1);
 	ConvertToUpper(sPerms);
-	std::vector<std::wstring> aPermList;
-	size_t iParsedLength = 0;
-	const std::wregex oPermsRegex(LR"(\(([A-Z]+)\))");
-	for (std::wsregex_iterator oPermsIterator(sPerms.begin(), sPerms.end(), oPermsRegex,
-		std::regex_constants::match_continuous); oPermsIterator != std::wsregex_iterator(); ++oPermsIterator)
-	{
-		aPermList.push_back(oPermsIterator->str(1));
-		iParsedLength += oPermsIterator->length();
-	}
 
-	// error if no options set
-	if (aPermList.empty() || iParsedLength != sPerms.size())
+	// resolve the trustee once for all objects
+	const auto tSid = GetSidFromName(sIdentity);
+	if (!tSid)
 	{
-		Print(L"ERROR: Invalid or no permissions string specified for parameter '{}'.", GetCommandAdd());
+		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", sIdentity, sCommand);
 		std::exit(-1);
 	}
-
-	// populate default values
-	tEa.grfAccessMode = (_wcsicmp(sCommand.c_str(), GetCommandAdd().c_str()) == 0) ? GRANT_ACCESS : DENY_ACCESS;
-	tEa.grfInheritance = NO_INHERITANCE;
-	tEa.grfAccessPermissions = 0;
-	tEa.Trustee.MultipleTrusteeOperation = NO_MULTIPLE_TRUSTEE;
-	tEa.Trustee.pMultipleTrustee = nullptr;
-	tEa.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-	tEa.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
-
-	// see if names could be resolved
-	tEa.Trustee.ptstrName = static_cast<LPWCH>(GetSidFromName(sIdentity));
-	if (tEa.Trustee.ptstrName == nullptr)
-	{
-		Print(L"ERROR: Invalid account '{}' specified for parameter '{}'.", 
-			sIdentity, GetCommandAdd());
-		std::exit(-1);
-	}
+	BuildTrusteeWithSid(&tEa.Trustee, tSid);
+	tEa.grfAccessMode = bDeny ? DENY_ACCESS : GRANT_ACCESS;
 
 	// list for easily parsing icacls permissions access syntax
-	const std::map<const std::wstring, DWORD> aPermsMap = 
+	static const std::map<std::wstring_view, DWORD> aPermsMap =
 	{
 		/* combo perms */
 		{ L"N", 0 },
@@ -88,7 +67,7 @@ OperationGrantDenyPerms::OperationGrantDenyPerms(std::queue<std::wstring>& oArgL
 	};
 
 	// list for easily parsing icacls inheritance syntax
-	const std::map<const std::wstring, DWORD> aInheritMap =
+	static const std::map<std::wstring_view, DWORD> aInheritMap =
 	{
 		{ L"OI", OBJECT_INHERIT_ACE },
 		{ L"CI", CONTAINER_INHERIT_ACE },
@@ -96,21 +75,31 @@ OperationGrantDenyPerms::OperationGrantDenyPerms(std::queue<std::wstring>& oArgL
 		{ L"NP", NO_PROPAGATE_INHERIT_ACE }
 	};
 
-	// decode the permissions string to their binary values
-	for (const std::wstring & sKey : aPermList)
+	// require complete parenthesized tokens, including at least one access permission
+	bool bHasPermission = false;
+	std::wstring_view sRemaining = sPerms;
+	while (sRemaining.starts_with(L'('))
 	{
-		if (aInheritMap.contains(sKey)) tEa.grfInheritance |= aInheritMap.at(sKey);
-		else if (aPermsMap.contains(sKey)) tEa.grfAccessPermissions |= aPermsMap.at(sKey);
-		else
+		const auto iEnd = sRemaining.find(L')');
+		if (iEnd == std::wstring_view::npos) break;
+		const auto sKey = sRemaining.substr(1, iEnd - 1);
+		if (const auto oPermission = aPermsMap.find(sKey); oPermission != aPermsMap.end())
 		{
-			// complain
-			Print(L"ERROR: Invalid permission string '{}' specified for parameter '{}'.", sPerms, GetCommandAdd());
-			std::exit(-1);
+			bHasPermission = true;
+			tEa.grfAccessPermissions |= oPermission->second;
 		}
+		else if (const auto oFlag = aInheritMap.find(sKey); oFlag != aInheritMap.end())
+			tEa.grfInheritance |= oFlag->second;
+		else break;
+		sRemaining.remove_prefix(iEnd + 1);
 	}
-	
-	// do a reverse lookup on the name for info messages
-	sIdentity = GetNameFromSidEx((PSID)tEa.Trustee.ptstrName);
+
+	if (!bHasPermission || !sRemaining.empty())
+	{
+		Print(L"ERROR: Invalid permission string '{}' specified for parameter '{}'.", sPerms, sCommand);
+		std::exit(-1);
+	}
+	sIdentity = GetNameFromSidEx(tSid);
 
 	// flag this as being an ace-level action
 	AppliesToDacl = true;
@@ -152,13 +141,13 @@ bool OperationGrantDenyPerms::ProcessAclAction(const WCHAR* const sSdPart, Objec
 	// acl is not canonical, just error out and continue on
 	if (!OperationCheckCanonical::IsAclCanonical(tCurrentAcl))
 	{
-		InputOutput::AddError(L"Could not modify permissions for because access control list is not canonical.", sSdPart);
+		InputOutput::AddError(L"Could not modify permissions because the access control list is not canonical.", sSdPart);
 		return false;
 	}
 
 	// merge the new trustee into the dacl
 	SmartPointer<PACL> tNewDacl(LocalFree, nullptr);
-	if (SetEntriesInAcl(1, &tEa, tCurrentAcl, &tNewDacl) != ERROR_SUCCESS)
+	if (SetEntriesInAcl(1, &tEa, tCurrentAcl, &tNewDacl) != ERROR_SUCCESS || !tNewDacl)
 	{
 		InputOutput::AddError(L"Could not modify permissions due to a system error.", sSdPart);
 		return false;
