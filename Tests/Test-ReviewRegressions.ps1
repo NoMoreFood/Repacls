@@ -204,6 +204,21 @@ try {
         Set-Acl -LiteralPath $depthDirectory -AclObject $depthAcl
     }
 
+    # Real registry roots and children must be openable without administrative privileges.
+    $subkey = 'Software\RepaclsReview_' + [guid]::NewGuid().ToString('N')
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$subkey\child")
+    $key.Dispose()
+    try {
+        $result = Invoke-Repacls '/PathMode' 'Registry' '/Path' "hkcu\$subkey" '/Locate' $discoveryReport '.*'
+        $rows = @(Import-Csv -LiteralPath $discoveryReport)
+        Assert-That ($result.ExitCode -eq 0 -and $rows.Count -eq 2 -and
+            $rows.Path -contains "CURRENT_USER\$subkey\child" -and
+            @($rows | Where-Object { -not $_.'Modified Time' -or $_.'Modified Time' -like '1601-*' }).Count -eq 0) `
+            'Registry scans report real modification times for the root and its child'
+    } finally {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($subkey)
+    }
+
     # A real malformed shortcut must propagate failure to the caller.
     $badShortcut = Join-Path $testRoot 'broken.lnk'
     [IO.File]::WriteAllText($badShortcut, 'invalid shortcut')

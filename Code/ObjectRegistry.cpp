@@ -28,6 +28,7 @@ void ObjectRegistry::GetBaseObject(std::wstring sPath)
 		tReg.NameExtended = sPath.substr(iBackSlash + 1);
 	}
 
+	ConvertToUpper(sRootName);
 	const auto oRootEntry = oRegMap.find(sRootName);
 	if (oRootEntry == oRegMap.end())
 	{
@@ -35,50 +36,49 @@ void ObjectRegistry::GetBaseObject(std::wstring sPath)
 		std::exit(-1);
 	}
 
-	// valid registry key is valid
+	// validate the root without requiring permission to enumerate its children
 	SmartPointer<HKEY> hParentKey(RegCloseKey, nullptr);
 	if (RegOpenKeyEx(oRootEntry->second.first, tReg.NameExtended.c_str(), REG_OPTION_OPEN_LINK,
-		0, &hParentKey) != ERROR_SUCCESS)
+		KEY_QUERY_VALUE, &hParentKey) != ERROR_SUCCESS)
 	{
 		Print(L"ERROR: Could not parse registry path: {}", sPath);
 		std::exit(-1);
 	}
 
+	RegQueryInfoKey(hParentKey, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+		nullptr, nullptr, nullptr, &tReg.ModifiedTime);
 	tReg.Depth = 0;
 	tReg.ObjectType = SE_REGISTRY_KEY;
 	tReg.Name = oRootEntry->second.second + L"\\" + tReg.NameExtended;
 	tReg.hObject = oRootEntry->second.first;
 	tReg.Attributes = FILE_ATTRIBUTE_DIRECTORY;
-	oProcessor.GetQueue().Push(tReg);
+	oProcessor.GetQueue().Push(std::move(tReg));
 }
 
 void ObjectRegistry::GetChildObjects(ObjectEntry& oEntry)
 {
 	// process the key without requesting enumeration access at the depth limit
 	oProcessor.AnalyzeSecurity(oEntry);
-	if (oEntry.Depth >= OperationDepth::MaxDepth())
-	{
-		Processor::CompleteEntry(oEntry);
-		return;
-	}
+	if (oEntry.Depth >= OperationDepth::MaxDepth()) return;
 
 	// open handle so we can enumerate subkeys
 	SmartPointer<HKEY> hParentKey(RegCloseKey, nullptr);
 	if (RegOpenKeyEx(static_cast<HKEY>(oEntry.hObject), oEntry.NameExtended.c_str(), REG_OPTION_OPEN_LINK, 
 		KEY_ENUMERATE_SUB_KEYS, &hParentKey) != ERROR_SUCCESS)
 	{
-		InputOutput::AddError(L"Access denied error occurred while enumerating registry key");
-		Processor::CompleteEntry(oEntry);
+		InputOutput::AddError(L"Unable to open registry key for enumeration.");
+		InputOutput::WriteToScreen();
 		++oProcessor.ItemsEnumerationFailures;
 		return;
 	}
 
 	// enumerate children
-	HRESULT hResult = ERROR_SUCCESS;
+	LSTATUS hResult = ERROR_SUCCESS;
+	FILETIME tModified{};
 	WCHAR sKeyName[MAX_PATH] = {};
 	DWORD iKeyName = _countof(sKeyName);
 	for (DWORD iIndex = 0; (hResult = RegEnumKeyEx(hParentKey, iIndex, sKeyName, &iKeyName, nullptr,
-			nullptr, nullptr, &oEntry.ModifiedTime)) != ERROR_NO_MORE_ITEMS; ++iIndex, iKeyName = _countof(sKeyName))
+			nullptr, nullptr, &tModified)) != ERROR_NO_MORE_ITEMS; ++iIndex, iKeyName = _countof(sKeyName))
 	{
 		if (hResult != ERROR_SUCCESS)
 		{
@@ -90,14 +90,15 @@ void ObjectRegistry::GetChildObjects(ObjectEntry& oEntry)
 		const LPCWSTR sSeperator = oEntry.NameExtended.empty() ? L"" : L"\\";
 		ObjectEntry tReg = {};
 		tReg.Depth = oEntry.Depth + 1;
+		tReg.ModifiedTime = tModified;
 		tReg.ObjectType = SE_REGISTRY_KEY;
 		tReg.hObject = oEntry.hObject;
 		tReg.Name = oEntry.Name + sSeperator + sKeyName;
 		tReg.NameExtended = oEntry.NameExtended + sSeperator + sKeyName;
 		tReg.Attributes = FILE_ATTRIBUTE_DIRECTORY;
-		oProcessor.GetQueue().Push(tReg);
+		oProcessor.GetQueue().Push(std::move(tReg));
 	}
 
 	// cleanup and commit
-	Processor::CompleteEntry(oEntry);
+	InputOutput::WriteToScreen();
 }

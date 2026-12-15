@@ -32,15 +32,6 @@ public:
 		return oQueueItem;
 	}
 
-	void Push(const T& oQueueItem)
-	{
-		{
-			std::lock_guard<std::mutex> mlock(oQueueMutex);
-			oQueue.push(oQueueItem);
-		}
-		oItemAvailableCondition.notify_one();
-	}
-
 	void Push(T&& oQueueItem)
 	{
 		{
@@ -56,7 +47,7 @@ public:
 		oIsEmptyCondition.wait(mlock, [this]() noexcept { return iActiveWorkers == 0 && oQueue.empty(); });
 	}
 
-	void SetWaiterCounter(short iWaitCounters) noexcept
+	void SetWaiterCounter(short iWaitCounters)
 	{
 		std::lock_guard<std::mutex> mlock(oQueueMutex);
 		iActiveWorkers = iWaitCounters;

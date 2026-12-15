@@ -5,12 +5,6 @@
 
 #pragma comment(lib,"ntdll.lib")
 
-typedef struct _PRELATIVE_NAME
-{
-	UNICODE_STRING Name;
-	HANDLE CurrentDir;
-} PRELATIVE_NAME, *PPRELATIVE_NAME;
-
 typedef struct _FILE_DIRECTORY_INFORMATION {
 	ULONG         NextEntryOffset;
 	ULONG         FileIndex;
@@ -25,9 +19,10 @@ typedef struct _FILE_DIRECTORY_INFORMATION {
 	WCHAR         FileName[1];
 } FILE_DIRECTORY_INFORMATION, *PFILE_DIRECTORY_INFORMATION;
 
-typedef NTSTATUS(WINAPI *RTLDOSPATHNAMETONTPATHNAME_U)(PCWSTR DosPathName, PUNICODE_STRING NtPathName, PWSTR* FilePathInNtPathName, PRELATIVE_NAME* RelativeName);
-typedef NTSTATUS(WINAPI *NTQUERYDIRECTORYFILE)(HANDLE FileHandle, HANDLE Event, PVOID ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass, BOOLEAN ReturnSingleEntry, PUNICODE_STRING FileName, BOOLEAN RestartScan);
+extern "C" NTSYSAPI BOOLEAN NTAPI RtlDosPathNameToNtPathName_U(
+	PCWSTR DosPathName, PUNICODE_STRING NtPathName, PWSTR* FilePart, struct _RTL_RELATIVE_NAME_U* RelativeName);
 
-static HMODULE hRtlLoadLibrary = LoadLibrary(L"ntdll.dll");
-static RTLDOSPATHNAMETONTPATHNAME_U RtlDosPathNameToNtPathName_U = (RTLDOSPATHNAMETONTPATHNAME_U)GetProcAddress(hRtlLoadLibrary, "RtlDosPathNameToNtPathName_U");
-static NTQUERYDIRECTORYFILE NtQueryDirectoryFile = (NTQUERYDIRECTORYFILE)GetProcAddress(hRtlLoadLibrary, "NtQueryDirectoryFile");
+extern "C" NTSYSAPI NTSTATUS NTAPI NtQueryDirectoryFile(
+	HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock,
+	PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass, BOOLEAN ReturnSingleEntry,
+	PUNICODE_STRING FileName, BOOLEAN RestartScan);

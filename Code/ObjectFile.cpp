@@ -9,18 +9,9 @@
 
 void ObjectFile::GetBaseObject(std::wstring sPath)
 {
-	// make a local copy of the path since we may have to alter it
-	// handle special case where a drive root is specified
-	// we must ensure it takes the form x:\. to resolve correctly
-	const size_t iSemiColon = sPath.rfind(L':');
-	if (iSemiColon != std::wstring::npos)
-	{
-		const std::wstring sEnd = std::wstring(sPath).substr(iSemiColon);
-		if (sEnd == L":" || sEnd == L":\\")
-		{
-			sPath = std::wstring(sPath.substr(0, iSemiColon)) + L":\\.";
-		}
-	}
+	// drive roots must take the form X:\. to resolve correctly
+	if (sPath.ends_with(L':')) sPath += L"\\.";
+	else if (sPath.ends_with(L":\\")) sPath += L'.';
 
 	// convert the path to a long path that is compatible with the other call
 	UNICODE_STRING tPathU{};
@@ -52,30 +43,19 @@ void ObjectFile::GetBaseObject(std::wstring sPath)
 	oEntryFirst.CreationTime = tData.ftCreationTime;
 	oEntryFirst.ModifiedTime = tData.ftLastWriteTime;
 
-	oProcessor.GetQueue().Push(oEntryFirst);
+	oProcessor.GetQueue().Push(std::move(oEntryFirst));
 }
 
 void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 {
-	// break out if entry flags a termination
-	if (oEntry.Name.empty()) return;
-
 	// skip if hidden and system
-	if (IsHiddenSystem(oEntry.Attributes) && InputOutput::ExcludeHiddenSystem())
-	{
-		Processor::CompleteEntry(oEntry);
-		return;
-	}
+	if (IsHiddenSystem(oEntry.Attributes) && InputOutput::ExcludeHiddenSystem()) return;
 
 	// do security analysis
 	oProcessor.AnalyzeSecurity(oEntry);
 
 	// stop before enumerating children outside the requested scan depth
-	if (!IsDirectory(oEntry.Attributes) || oEntry.Depth >= OperationDepth::MaxDepth())
-	{
-		Processor::CompleteEntry(oEntry);
-		return;
-	}
+	if (!IsDirectory(oEntry.Attributes) || oEntry.Depth >= OperationDepth::MaxDepth()) return;
 
 	// construct a string that can be used in the rtl apis
 	UNICODE_STRING tPathU = { static_cast<USHORT>(oEntry.Name.size() * sizeof(WCHAR)),
@@ -94,25 +74,15 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 		FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT |
 		((oEntry.Depth == 0) ? 0 : FILE_OPEN_REPARSE_POINT));
 
-	if (Status == STATUS_ACCESS_DENIED)
+	if (Status != STATUS_SUCCESS)
 	{
-		InputOutput::AddError(L"Access denied error occurred while enumerating directory");
-		Processor::CompleteEntry(oEntry);
-		++oProcessor.ItemsEnumerationFailures;
-		return;
-	}
-	else if (Status == STATUS_OBJECT_PATH_NOT_FOUND ||
-		Status == STATUS_OBJECT_NAME_NOT_FOUND)
-	{
-		InputOutput::AddError(L"Path not found error occurred while enumerating directory");
-		Processor::CompleteEntry(oEntry);
-		++oProcessor.ItemsEnumerationFailures;
-		return;
-	}
-	else if (Status != STATUS_SUCCESS)
-	{
-		InputOutput::AddError(L"Unknown error occurred while enumerating directory");
-		Processor::CompleteEntry(oEntry);
+		if (Status == STATUS_ACCESS_DENIED)
+			InputOutput::AddError(L"Access denied error occurred while enumerating directory");
+		else if (Status == STATUS_OBJECT_PATH_NOT_FOUND || Status == STATUS_OBJECT_NAME_NOT_FOUND)
+			InputOutput::AddError(L"Path not found error occurred while enumerating directory");
+		else
+			InputOutput::AddError(L"Unknown error occurred while enumerating directory");
+		InputOutput::WriteToScreen();
 		++oProcessor.ItemsEnumerationFailures;
 		return;
 	}
@@ -161,27 +131,18 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 			ObjectEntry oSubEntry;
 			oSubEntry.Depth = oEntry.Depth + 1;
 			oSubEntry.ObjectType = SE_FILE_OBJECT;
-			oSubEntry.FileSize = { { oInfo->EndOfFile.LowPart, oInfo->EndOfFile.HighPart } };
+			oSubEntry.FileSize = oInfo->EndOfFile;
 			oSubEntry.Attributes = oInfo->FileAttributes;
 			oSubEntry.CreationTime = { oInfo->CreationTime.LowPart, static_cast<DWORD>(oInfo->CreationTime.HighPart) };
 			oSubEntry.ModifiedTime = { oInfo->LastWriteTime.LowPart, static_cast<DWORD>(oInfo->LastWriteTime.HighPart) };
 			oSubEntry.Name = oEntry.Name + ((oEntry.Depth == 0 && oEntry.Name.back() == '\\') ? L"" : L"\\")
 				+ std::wstring(oInfo->FileName, oInfo->FileNameLength / sizeof(WCHAR));
 
-			// if a leaf object, just process immediately and don't worry about putting it on the queue
-			if (!IsDirectory(oSubEntry.Attributes) || IsReparsePoint(oSubEntry.Attributes))
-			{
-				// for performance do security analysis immediately instead of addiing to queue
-				if (oSubEntry.Depth <= OperationDepth::MaxDepth())
-				{
-					oProcessor.AnalyzeSecurity(oSubEntry);
-					Processor::CompleteEntry(oSubEntry);
-				}
-			}
+			// process leaf objects immediately and queue only directories to enumerate
+			if (IsDirectory(oSubEntry.Attributes) && !IsReparsePoint(oSubEntry.Attributes))
+				oProcessor.GetQueue().Push(std::move(oSubEntry));
 			else
-			{
-				oProcessor.GetQueue().Push(oSubEntry);
-			}
+				oProcessor.AnalyzeSecurity(oSubEntry);
 
 			// this loop is complete, exit
 			if (oInfo->NextEntryOffset == 0) break;
@@ -189,5 +150,5 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 	}
 
 	// cleanup
-	Processor::CompleteEntry(oEntry);
+	InputOutput::WriteToScreen();
 }

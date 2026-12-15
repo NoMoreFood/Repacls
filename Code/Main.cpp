@@ -1,7 +1,4 @@
-﻿#define UMDF_USING_NTSTATUS
-#include <ntstatus.h>
-
-#include <Windows.h>
+﻿#include <Windows.h>
 #include <queue>
 #include <vector>
 #include <memory>
@@ -12,7 +9,6 @@
 #include "Operation.h"
 #include "InputOutput.h"
 #include "ConcurrentQueue.h"
-#include "DriverKitPartial.h"
 #include "Helpers.h"
 
 #include "OperationDepth.h"
@@ -62,13 +58,8 @@ VOID BeginScan(Processor & oProcessor)
 	// wait for queue to be completely empty
 	oProcessor.GetQueue().WaitForEmptyQueues();
 	
-	// send in some empty entries to tell the thread to stop waiting
-	for (USHORT iNum = 0; iNum < InputOutput::MaxThreads(); iNum++)
-	{
-		ObjectEntry oEntry = {};
-		oEntry.ObjectType = SE_UNKNOWN_OBJECT_TYPE;
-		oProcessor.GetQueue().Push(oEntry);
-	}
+	// wake each waiting worker with an empty entry
+	for (size_t i = 0; i < oThreads.size(); ++i) oProcessor.GetQueue().Push({});
 
 	// wait for the threads to complete
 	for (auto& oThread : oThreads)

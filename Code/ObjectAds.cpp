@@ -22,7 +22,7 @@ void ObjectAds::GetBaseObject(std::wstring sPath)
     tAds.ObjectType = SE_DS_OBJECT;
     tAds.Name = std::wstring(L"LDAP://") + sPath;
     tAds.Attributes = FILE_ATTRIBUTE_DIRECTORY;
-	oProcessor.GetQueue().Push(tAds);
+	oProcessor.GetQueue().Push(std::move(tAds));
 }
 
 void ObjectAds::GetChildObjects(ObjectEntry& oEntry)
@@ -32,11 +32,7 @@ void ObjectAds::GetChildObjects(ObjectEntry& oEntry)
 
     // analyze security on this node
     oProcessor.AnalyzeSecurity(oEntry);
-	if (oEntry.Depth >= OperationDepth::MaxDepth())
-	{
-		Processor::CompleteEntry(oEntry);
-		return;
-	}
+	if (oEntry.Depth >= OperationDepth::MaxDepth()) return;
 
     // enumerate children
     CComPtr<IADsContainer> pContainer = nullptr;
@@ -46,7 +42,7 @@ void ObjectAds::GetChildObjects(ObjectEntry& oEntry)
     {
         // complain
         InputOutput::AddError(L"Error occurred while enumerating distinguished name");
-        Processor::CompleteEntry(oEntry);
+        InputOutput::WriteToScreen();
         ++oProcessor.ItemsEnumerationFailures;
         return;
     }
@@ -59,22 +55,29 @@ void ObjectAds::GetChildObjects(ObjectEntry& oEntry)
     while (SUCCEEDED(hResult = ADsEnumerateNext(pEnumerator, 1, &vVar, &iFetched)) && (iFetched > 0))
     {
         CComPtr<IADs> pADs = nullptr;
-        if (SUCCEEDED(V_DISPATCH(&vVar)->QueryInterface(IID_PPV_ARGS(&pADs))))
+        if (V_VT(&vVar) == VT_DISPATCH && V_DISPATCH(&vVar) &&
+            SUCCEEDED(V_DISPATCH(&vVar)->QueryInterface(IID_PPV_ARGS(&pADs))))
         {
             CComBSTR sDistinguishedName;
-            if (SUCCEEDED(pADs->get_ADsPath(&sDistinguishedName)))
+            if (SUCCEEDED(pADs->get_ADsPath(&sDistinguishedName)) && sDistinguishedName.Length())
             {
                 ObjectEntry tAds = {};
                 tAds.Depth = oEntry.Depth + 1;
                 tAds.ObjectType = SE_DS_OBJECT;
                 tAds.Name = sDistinguishedName;
                 tAds.Attributes = FILE_ATTRIBUTE_DIRECTORY;
-                oProcessor.GetQueue().Push(tAds);
+                oProcessor.GetQueue().Push(std::move(tAds));
             }
             else
             {
                 InputOutput::AddError(L"Failed to obtain distinguished name");
+                ++oProcessor.ItemsEnumerationFailures;
             }
+        }
+        else
+        {
+            InputOutput::AddError(L"Failed to read directory object");
+            ++oProcessor.ItemsEnumerationFailures;
         }
 
         VariantClear(&vVar);
@@ -90,5 +93,5 @@ void ObjectAds::GetChildObjects(ObjectEntry& oEntry)
 
     // cleanup
     ADsFreeEnumerator(pEnumerator);
-    Processor::CompleteEntry(oEntry);
+    InputOutput::WriteToScreen();
 }
