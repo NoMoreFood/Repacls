@@ -18,14 +18,10 @@ bool OperationRemoveRedundant::ProcessAclAction(const WCHAR* sSdPart, ObjectEntr
 	// track whether the acl was actually change so the caller may decide
 	// that the change needs to be persisted
 	bool bMadeChange = false;
-	bool bSkipIncrement = false;
-
-	PACE_ACCESS_HEADER tAceExplicit = FirstAce(tCurrentAcl);
-	for (ULONG iEntryExplicit = 0; iEntryExplicit < tCurrentAcl->AceCount;
-		tAceExplicit = (bSkipIncrement) ? tAceExplicit : NextAce(tAceExplicit), iEntryExplicit += (bSkipIncrement) ? 0 : 1)
+	AcePosition oNext;
+	for (AcePosition oPos; auto* tAceExplicit = oPos.Get(tCurrentAcl); oPos = oNext)
 	{
-		// reset skip increment variable
-		bSkipIncrement = false;
+		oNext = oPos.After(*tAceExplicit);
 
 		// only process explicit items in the outer loop
 		if (IsInherited(tAceExplicit)) continue;
@@ -36,9 +32,7 @@ bool OperationRemoveRedundant::ProcessAclAction(const WCHAR* sSdPart, ObjectEntr
 			tAceExplicit->AceType != SYSTEM_AUDIT_ACE_TYPE) continue;
 
 		// find a covering inherited entry without changing access-check precedence
-		PACE_ACCESS_HEADER tAceInherited = NextAce(tAceExplicit);
-		for (ULONG iEntryInherited = iEntryExplicit + 1; iEntryInherited < tCurrentAcl->AceCount;
-			tAceInherited = NextAce(tAceInherited), iEntryInherited++)
+		for (auto oInner = oNext; auto* tAceInherited = oInner.Get(tCurrentAcl); oInner = oInner.After(*tAceInherited))
 		{
 			// a different access type can change the result for overlapping group memberships
 			if (tAceExplicit->AceType != SYSTEM_AUDIT_ACE_TYPE &&
@@ -72,9 +66,9 @@ bool OperationRemoveRedundant::ProcessAclAction(const WCHAR* sSdPart, ObjectEntr
 			{
 				InputOutput::AddInfo(L"Removed redundant explicit entry for '" +
 					GetNameFromSidEx(GetSidFromAce(tAceExplicit)) + L"'", sSdPart);
-				DeleteAce(tCurrentAcl, iEntryExplicit);
+				DeleteAce(tCurrentAcl, oPos.Index);
 				bMadeChange = true;
-				bSkipIncrement = true;
+				oNext = oPos;
 				break;
 			}
 		}

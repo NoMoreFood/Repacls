@@ -54,9 +54,26 @@ using ACE_ACCESS_HEADER = struct {
 } ;
 using PACE_ACCESS_HEADER = ACE_ACCESS_HEADER*;
 
-// macros to iterate through access control entries
-#define FirstAce(Acl) reinterpret_cast<PACE_ACCESS_HEADER>(((PUCHAR)(Acl) + sizeof(ACL)))
-#define NextAce(Ace) reinterpret_cast<PACE_ACCESS_HEADER>((PUCHAR)(Ace) + ((PACE_ACCESS_HEADER)(Ace))->AceSize)
+// Advance by each ACE's encoded size. Offsets survive an ACL reallocation.
+struct AcePosition
+{
+	DWORD Index = 0;
+	DWORD Offset = sizeof(ACL);
+
+	PACE_ACCESS_HEADER Get(PACL tAcl) const noexcept
+	{
+		if (!tAcl || Index >= tAcl->AceCount) return nullptr;
+		auto* tAce = NativeRecord<ACE_ACCESS_HEADER>(tAcl, tAcl->AclSize, Offset);
+		if (!tAce || tAce->AceSize < sizeof(ACE_ACCESS_HEADER) || tAce->AceSize > tAcl->AclSize - Offset)
+			return nullptr;
+		return tAce;
+	}
+
+	AcePosition After(const ACE_ACCESS_HEADER& tAce) const noexcept
+	{
+		return { Index + 1, Offset + tAce.AceSize };
+	}
+};
 
 // define our own version of sid length since its faster
 constexpr DWORD SidLength(PSID x) { return sizeof(SID) + (static_cast<SID*>(x)->SubAuthorityCount - 1) * sizeof(static_cast<SID*>(x)->SubAuthority); };

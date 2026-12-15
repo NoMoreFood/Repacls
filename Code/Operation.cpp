@@ -127,7 +127,10 @@ std::unique_ptr<Operation> Operation::CreateInstance(std::queue<std::wstring>& o
 
 PSID Operation::GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept
 {
-	PSID pSid = &reinterpret_cast<ACCESS_ALLOWED_ACE*>(tAce)->SidStart;
+	if (!tAce) return nullptr;
+
+	// Object entries have a flags field followed by zero, one or two GUIDs.
+	size_t iOffset = sizeof(ACE_ACCESS_HEADER);
 	if (tAce->AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE ||
 		tAce->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
 		tAce->AceType == SYSTEM_AUDIT_OBJECT_ACE_TYPE ||
@@ -135,128 +138,114 @@ PSID Operation::GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept
 		tAce->AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE ||
 		tAce->AceType == SYSTEM_AUDIT_CALLBACK_OBJECT_ACE_TYPE)
 	{
-		ACCESS_ALLOWED_OBJECT_ACE* oObjectAce = reinterpret_cast<ACCESS_ALLOWED_OBJECT_ACE*>(tAce);
-		LPBYTE pSidStart = reinterpret_cast<LPBYTE>(&oObjectAce->ObjectType);
-		if (oObjectAce->Flags & ACE_OBJECT_TYPE_PRESENT) pSidStart += sizeof(GUID);
-		if (oObjectAce->Flags & ACE_INHERITED_OBJECT_TYPE_PRESENT) pSidStart += sizeof(GUID);
-		pSid = (SID*)pSidStart;
+		const auto* pFlags = NativeRecord<DWORD>(tAce, tAce->AceSize, iOffset);
+		if (!pFlags) return nullptr;
+		iOffset += sizeof(DWORD);
+		if (*pFlags & ACE_OBJECT_TYPE_PRESENT) iOffset += sizeof(GUID);
+		if (*pFlags & ACE_INHERITED_OBJECT_TYPE_PRESENT) iOffset += sizeof(GUID);
 	}
-	return pSid;
+
+	// Never read a variable-length SID beyond the end of this entry.
+	auto* tSid = NativeRecord<SID>(tAce, tAce->AceSize, iOffset, offsetof(SID, SubAuthority));
+	return tSid && SidLength(tSid) <= tAce->AceSize - iOffset ? tSid : nullptr;
 }
 
-bool Operation::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement)
+bool Operation::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PACL& tCurrentAcl,
+	bool& bAclReplacement)
 {
-	// return immediately if acl is null
-	if (tCurrentAcl == nullptr) return false;
-
-	// flag to note whether a change was actually made
 	bool bMadeChange = false;
-	bool bSkipIncrement = false;
-
-	PACE_ACCESS_HEADER tAce = FirstAce(tCurrentAcl);
-	for (ULONG iEntry = 0; iEntry < tCurrentAcl->AceCount;
-		tAce = (bSkipIncrement) ? tAce : NextAce(tAce), iEntry += (bSkipIncrement) ? 0 : 1)
+	AcePosition oNext;
+	for (AcePosition oPos; auto* tAce = oPos.Get(tCurrentAcl); oPos = oNext)
 	{
-		// reset skip increment variable
-		bSkipIncrement = false;
-
-		// do not bother with inherited aces
+		oNext = oPos.After(*tAce);
 		if (IsInherited(tAce)) continue;
+		const auto tOldSid = GetSidFromAce(tAce);
+		if (!tOldSid) continue;
 
-		// convenience variable for sid associated with ace
-		PSID const tCurrentSid = GetSidFromAce(tAce);
-
-		PSID tResultantSid = nullptr;
-		const SidActionResult tResult = DetermineSid(sSdPart, tObjectEntry, tCurrentSid, tResultantSid);
-
+		// A deletion shifts the following entry into the current position.
+		PSID tNewSid = nullptr;
+		const auto tResult = DetermineSid(sSdPart, tObjectEntry, tOldSid, tNewSid);
 		if (tResult == Remove)
 		{
-			DeleteAce(tCurrentAcl, iEntry);
+			if (!DeleteAce(tCurrentAcl, oPos.Index))
+			{
+				InputOutput::AddError(L"Unable to remove the access control entry.", sSdPart);
+				continue;
+			}
 			bMadeChange = true;
-			bSkipIncrement = true;
+			oNext = oPos;
 			continue;
 		}
-		else if (tResult == Replace)
+		if (tResult != Replace || SidMatch(tOldSid, tNewSid)) continue;
+		if (!tNewSid)
 		{
-			PSID const tOldSid = tCurrentSid;
-			PSID const tNewSid = tResultantSid;
-			if (tNewSid == nullptr)
-			{
-				InputOutput::AddError(L"Unable to resolve replacement SID.", sSdPart);
-				continue;
-			}
-			const DWORD iOldLen = SidLength(tOldSid);
-			const DWORD iNewLen = SidLength(tNewSid);
-
-			// skip unchanged sids while continuing the remaining mappings
-			if (SidMatch(tOldSid, tNewSid)) continue;
-
-			// if lengths are equals just overwrite the old sid with the new sid
-			if (iOldLen == iNewLen)
-			{
-				memcpy(tOldSid, tNewSid, iNewLen);
-				bMadeChange = true;
-				continue;
-			}
-
-			// retain a valid ACL when a longer SID would exceed its size field
-			ACL_SIZE_INFORMATION tAclInfo{};
-			if (!GetAclInformation(tCurrentAcl, &tAclInfo, sizeof(tAclInfo), AclSizeInformation) ||
-				tAclInfo.AclBytesInUse + iNewLen - iOldLen > MAXWORD)
-			{
-				InputOutput::AddError(L"Unable to replace SID within the ACL size limit.", sSdPart);
-				continue;
-			}
-			const DWORD iAclSize = tAclInfo.AclBytesInUse + iNewLen - iOldLen;
-
-			// casted convenience variables
-			PACL const tAcl = tCurrentAcl;
-			PBYTE const tAclLoc = (PBYTE)tAcl;
-			PBYTE const tAceLoc = (PBYTE)tAce;
-			PBYTE const tOldSidLoc = static_cast<PBYTE>(tOldSid);
-			const auto iAceOffset = tAceLoc - tAclLoc;
-			const auto iSidOffset = tOldSidLoc - tAclLoc;
-			const auto iTailSize = tAclInfo.AclBytesInUse - iSidOffset - iOldLen;
-
-			// reuse available capacity while retaining callback data and following entries
-			if (iAclSize <= tAcl->AclSize)
-			{
-				memmove(tOldSidLoc + iNewLen, tOldSidLoc + iOldLen, iTailSize);
-				memcpy(tOldSid, tNewSid, iNewLen);
-			}
-
-			// if the size is bigger than we should expand the acl to accommodate the
-			// new size and then copy the various parts into the new memory
-			else
-			{
-				PBYTE const tNewAcl = static_cast<PBYTE>(LocalAlloc(LMEM_FIXED, iAclSize));
-				if (tNewAcl == nullptr)
-				{
-					Print(L"ERROR: Unable to allocate memory for new SID.");
-					std::exit(-1);
-				}
-
-				memcpy(tNewAcl, tAclLoc, iSidOffset);
-				memcpy(tNewAcl + iSidOffset, tNewSid, iNewLen);
-				memcpy(tNewAcl + iSidOffset + iNewLen, tOldSidLoc + iOldLen, iTailSize);
-
-				// free the existing pointer and update the value that was passed
-				if (bAclReplacement) LocalFree(tAcl);
-				tAce = (PACE_ACCESS_HEADER)(tNewAcl + iAceOffset);
-				tCurrentAcl = (PACL)tNewAcl;
-				bAclReplacement = true;
-			}
-
-			// update size in ace header
-			tAce->AceSize += static_cast<WORD>(iNewLen - iOldLen);
-
-			// update the ACL size after its storage and ACE header are ready
-			tCurrentAcl->AclSize = static_cast<WORD>(iAclSize);
-			bMadeChange = true;
+			InputOutput::AddError(L"Unable to resolve replacement SID.", sSdPart);
+			continue;
 		}
-	}
 
-	// return flag to indicate something has actually changed
+		// Most account replacements leave the entry size unchanged.
+		const DWORD iOldLen = SidLength(tOldSid);
+		const DWORD iNewLen = SidLength(tNewSid);
+		if (iOldLen == iNewLen)
+		{
+			memcpy(tOldSid, tNewSid, iNewLen);
+			bMadeChange = true;
+			continue;
+		}
+
+		// Validate both length fields before moving any data.
+		ACL_SIZE_INFORMATION tInfo{};
+		WORD iAclSize = 0, iAceSize = 0;
+		if (!GetAclInformation(tCurrentAcl, &tInfo, sizeof(tInfo), AclSizeInformation) ||
+			FAILED(DWordToWord(tInfo.AclBytesInUse - iOldLen + iNewLen, &iAclSize)) ||
+			FAILED(DWordToWord(tAce->AceSize - iOldLen + iNewLen, &iAceSize)))
+		{
+			InputOutput::AddError(L"Unable to replace SID within the ACL size limit.", sSdPart);
+			continue;
+		}
+
+		// Reuse available capacity and preserve callback data and subsequent entries.
+		const void* pAcl = tCurrentAcl;
+		const size_t iSidOffset = static_cast<const BYTE*>(tOldSid) - static_cast<const BYTE*>(pAcl);
+		const auto iTailSize = tInfo.AclBytesInUse - iSidOffset - iOldLen;
+		SmartPointer<PACL, LocalFree> tGrowth;
+		if (iAclSize > tCurrentAcl->AclSize)
+		{
+			tGrowth = static_cast<PACL>(LocalAlloc(LMEM_FIXED, iAclSize));
+			if (!tGrowth)
+			{
+				InputOutput::AddError(L"Unable to allocate memory for new SID.", sSdPart);
+				continue;
+			}
+		}
+
+		// Check the complete source and destination before modifying an existing ACL.
+		auto* tUpdated = tGrowth.IsValid() ? *tGrowth : tCurrentAcl;
+		auto* tUpdatedAce = NativeRecord<ACE_ACCESS_HEADER>(tUpdated, iAclSize, oPos.Offset);
+		auto* pTarget = NativeRecord<BYTE>(tUpdated, iAclSize, iSidOffset, iNewLen);
+		const auto* pTail = NativeRecord<BYTE>(tCurrentAcl, tInfo.AclBytesInUse, iSidOffset + iOldLen, iTailSize);
+		auto* pMoved = NativeRecord<BYTE>(tUpdated, iAclSize, iSidOffset + iNewLen, iTailSize);
+		if (!tUpdatedAce || !pTarget || !pTail || !pMoved)
+		{
+			InputOutput::AddError(L"Invalid access control entry.", sSdPart);
+			continue;
+		}
+		if (tGrowth.IsValid()) memcpy(tUpdated, tCurrentAcl, iSidOffset);
+		if (iTailSize) memmove(pMoved, pTail, iTailSize);
+		memcpy(pTarget, tNewSid, iNewLen);
+
+		// Publish the new lengths and resume after the resized entry.
+		tUpdated->AclSize = iAclSize;
+		tUpdatedAce->AceSize = iAceSize;
+		oNext = oPos.After(*tUpdatedAce);
+		if (tGrowth.IsValid())
+		{
+			if (bAclReplacement) LocalFree(tCurrentAcl);
+			tCurrentAcl = std::exchange(*tGrowth, nullptr);
+			bAclReplacement = true;
+		}
+		bMadeChange = true;
+	}
 	return bMadeChange;
 }
 
@@ -274,12 +263,12 @@ bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclRepla
 	};
 	std::vector<Copy> oCopies;
 	DWORD iExtraSize = 0;
-	auto tAce = FirstAce(tCurrentAcl);
-	for (DWORD i = 0; i < tCurrentAcl->AceCount; ++i, tAce = NextAce(tAce))
+	for (AcePosition oPos; auto* tAce = oPos.Get(tCurrentAcl); oPos = oPos.After(*tAce))
 	{
 		if (IsInherited(tAce) || (tAce->AceType != ACCESS_ALLOWED_ACE_TYPE &&
 			tAce->AceType != ACCESS_DENIED_ACE_TYPE && tAce->AceType != SYSTEM_AUDIT_ACE_TYPE)) continue;
 		const auto tSource = GetSidFromAce(tAce);
+		if (!tSource) continue;
 		const auto tTarget = ResolveTarget(tSource);
 		if (!tTarget || SidMatch(tSource, tTarget)) continue;
 
@@ -289,33 +278,34 @@ bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclRepla
 			return tOther->AceType == tAce->AceType && tOther->AceFlags == tAce->AceFlags &&
 				(tOther->Mask & tAce->Mask) == tAce->Mask && SidMatch(tSid, tTarget);
 		};
-		auto tOther = FirstAce(tCurrentAcl);
-		DWORD j = 0;
-		for (; j < tCurrentAcl->AceCount; ++j, tOther = NextAce(tOther))
+		bool bCovered = false;
+		for (AcePosition oOther; auto* tOther = oOther.Get(tCurrentAcl); oOther = oOther.After(*tOther))
 		{
-			if (tOther->AceType == tAce->AceType && Covers(tOther, GetSidFromAce(tOther))) break;
+			if (tOther->AceType != tAce->AceType || !Covers(tOther, GetSidFromAce(tOther))) continue;
+			bCovered = true;
+			break;
 		}
-		if (j < tCurrentAcl->AceCount || std::ranges::any_of(oCopies, [&](const Copy& oCopy)
+		if (bCovered || std::ranges::any_of(oCopies, [&](const Copy& oCopy)
 		{
 			return Covers(oCopy.Source, oCopy.Target);
 		})) continue;
 
-		oCopies.push_back({ tAce, tTarget, i + 1 + static_cast<DWORD>(oCopies.size()) });
+		oCopies.push_back({ tAce, tTarget, oPos.Index + 1 });
 		iExtraSize += sizeof(ACE_ACCESS_HEADER) + SidLength(tTarget);
 	}
 	if (oCopies.empty()) return false;
 
 	// keep the original ACL intact if any copy cannot be inserted
 	ACL_SIZE_INFORMATION tInfo{};
+	WORD iSize = 0;
 	if (!OperationCheckCanonical::IsAclCanonical(tCurrentAcl) ||
 		!GetAclInformation(tCurrentAcl, &tInfo, sizeof(tInfo), AclSizeInformation) ||
-		tInfo.AclBytesInUse + iExtraSize > MAXWORD)
+		FAILED(DWordToWord(tInfo.AclBytesInUse + iExtraSize, &iSize)))
 	{
 		InputOutput::AddError(L"Cannot copy entries into a noncanonical or oversized ACL.", sSdPart);
 		return false;
 	}
 
-	const DWORD iSize = tInfo.AclBytesInUse + iExtraSize;
 	SmartPointer<PACL, LocalFree> tNewAcl(static_cast<PACL>(LocalAlloc(LMEM_FIXED, iSize)));
 	if (!tNewAcl)
 	{
@@ -323,20 +313,27 @@ bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclRepla
 		return false;
 	}
 	memcpy(tNewAcl, tCurrentAcl, tInfo.AclBytesInUse);
-	tNewAcl->AclSize = static_cast<WORD>(iSize);
+	tNewAcl->AclSize = iSize;
 
 	// place each copy beside its source to preserve access order and both audit outcomes
+	DWORD iInserted = 0;
 	for (const auto& [tOriginal, tTarget, iIndex] : oCopies)
 	{
-		struct { ACE_ACCESS_HEADER Header; BYTE Sid[SECURITY_MAX_SID_SIZE]; } tCopy;
+		struct { ACE_ACCESS_HEADER Header; std::array<BYTE, SECURITY_MAX_SID_SIZE> Sid; } tCopy;
 		tCopy.Header = *tOriginal;
-		tCopy.Header.AceSize = static_cast<WORD>(sizeof(tCopy.Header) + SidLength(tTarget));
-		memcpy(tCopy.Sid, tTarget, SidLength(tTarget));
-		if (!AddAce(tNewAcl, tNewAcl->AclRevision, iIndex, &tCopy, tCopy.Header.AceSize))
+		const auto iLength = SidLength(tTarget);
+		if (iLength > tCopy.Sid.size() || FAILED(SizeTToWord(sizeof(tCopy.Header) + iLength, &tCopy.Header.AceSize)))
+		{
+			InputOutput::AddError(L"Invalid target SID size.", sSdPart);
+			return false;
+		}
+		memcpy(tCopy.Sid.data(), tTarget, iLength);
+		if (!AddAce(tNewAcl, tNewAcl->AclRevision, iIndex + iInserted, &tCopy, tCopy.Header.AceSize))
 		{
 			InputOutput::AddError(L"Could not copy the access control entry.", sSdPart);
 			return false;
 		}
+		++iInserted;
 	}
 
 	for (const auto& oCopy : oCopies)

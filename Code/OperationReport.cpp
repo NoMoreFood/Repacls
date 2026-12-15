@@ -42,14 +42,14 @@ bool OperationReport::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry& tObjec
 	if (tCurrentAcl == nullptr) return false;
 	
 	// enumerate access control entries
-	PACE_ACCESS_HEADER tAce = FirstAce(tCurrentAcl);
-	for (ULONG iEntry = 0; iEntry < tCurrentAcl->AceCount; tAce = NextAce(tAce), iEntry++)
+	for (AcePosition oPos; auto* tAce = oPos.Get(tCurrentAcl); oPos = oPos.After(*tAce))
 	{
 		// skip inherited ace and invalid sids
 		if (IsInherited(tAce)) continue;
 
 		// get the sid from the ace
 		const PSID pSid = GetSidFromAce(tAce);
+		if (!pSid) continue;
 
 		// fetch the account from the sid
 		std::wstring sAccount = GetNameFromSidEx(pSid);

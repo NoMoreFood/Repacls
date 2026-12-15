@@ -270,8 +270,7 @@ void CheckConditionalGrant()
 	ObjectEntry entry{};
 	Require(operation->ProcessAclAction(L"DACL", entry, acl, cleanup), "Add unconditional grant beside conditional ACE");
 	bool unconditional = false;
-	auto ace = FirstAce(acl);
-	for (WORD index = 0; index < acl->AceCount; ++index, ace = NextAce(ace))
+	for (AcePosition pos; auto* ace = pos.Get(acl); pos = pos.After(*ace))
 	{
 		unconditional |= ace->AceType == ACCESS_ALLOWED_ACE_TYPE && ace->Mask == FILE_GENERIC_READ &&
 			SidMatch(Operation::GetSidFromAce(ace), GetSidFromName(L"S-1-1-0"));
@@ -395,14 +394,14 @@ void CheckCallbackObjectAces()
 			objectAce->Header.AceSize = static_cast<WORD>(cursor + sizeof(payload) - entryBytes.data());
 			Require(AddAce(acl, ACL_REVISION_DS, MAXDWORD, objectAce, objectAce->Header.AceSize) != 0,
 				"Build callback object ACE");
-			auto ace = FirstAce(acl);
+			auto ace = AcePosition{}.Get(acl);
 			std::vector<BYTE> prefix(reinterpret_cast<BYTE*>(ace), reinterpret_cast<BYTE*>(ace) + sidOffset);
 			bool cleanup = false;
 			ObjectEntry entry{};
 			for (Operation* operation : { grow.get(), shrink.get() })
 			{
 				Require(operation->ProcessAclAction(L"DACL", entry, acl, cleanup), "Replace callback object SID");
-				ace = FirstAce(acl);
+				ace = AcePosition{}.Get(acl);
 				auto sid = Operation::GetSidFromAce(ace);
 				Require(IsValidAcl(acl) && EqualSid(sid,
 					GetSidFromName(operation == grow.get() ? L"S-1-5-32-545" : L"S-1-1-0")), "Find replaced callback SID");

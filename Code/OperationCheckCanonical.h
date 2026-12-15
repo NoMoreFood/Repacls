@@ -17,7 +17,7 @@ public:
 	};
 
 	// public functions
-	static AceOrder DetermineAceOrder(PACE_ACCESS_HEADER tAce);
+	static AceOrder DetermineAceOrder(const ACE_ACCESS_HEADER* tAce);
 	static bool IsAclCanonical(const PACL & tCurrentAcl);
 
 	// overrides

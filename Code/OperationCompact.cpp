@@ -19,8 +19,7 @@ bool OperationCompact::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL
 	// that the change needs to be persisted
 	bool bMadeChange = false;
 
-	PACE_ACCESS_HEADER tAceOuter = FirstAce(tCurrentAcl);
-	for (ULONG iEntryOuter = 0; iEntryOuter < tCurrentAcl->AceCount; tAceOuter = NextAce(tAceOuter), iEntryOuter++)
+	for (AcePosition oOuter; auto* tAceOuter = oOuter.Get(tCurrentAcl); oOuter = oOuter.After(*tAceOuter))
 	{
 		// only process standard ace types
 		if (tAceOuter->AceType != ACCESS_ALLOWED_ACE_TYPE &&
@@ -30,10 +29,12 @@ bool OperationCompact::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL
 		// only process explicit entries
 		if (IsInherited(tAceOuter)) continue;
 
-		PACE_ACCESS_HEADER tAceInner = NextAce(tAceOuter);
-		for (ULONG iEntryInner = iEntryOuter + 1; iEntryInner < tCurrentAcl->AceCount;
-			tAceInner = NextAce(tAceInner), ++iEntryInner)
+		auto oInner = oOuter.After(*tAceOuter);
+		while (auto* tAceInner = oInner.Get(tCurrentAcl))
 		{
+			const auto iEntryInner = oInner.Index;
+			oInner = oInner.After(*tAceInner);
+
 			// do not move access rights ahead of an intervening access-control type
 			if (tAceOuter->AceType != SYSTEM_AUDIT_ACE_TYPE &&
 				tAceInner->AceType != tAceOuter->AceType) break;
@@ -67,8 +68,7 @@ bool OperationCompact::ProcessAclAction(const WCHAR* sSdPart, ObjectEntry&, PACL
 				InputOutput::AddInfo(L"Compacted entries for '" +
 					GetNameFromSidEx(GetSidFromAce(tAceInner)) + L"'", sSdPart);
 				DeleteAce(tCurrentAcl, iEntryInner);
-				iEntryInner = iEntryOuter;
-				tAceInner = tAceOuter;
+				oInner = oOuter.After(*tAceOuter);
 				bMadeChange = true;
 			}
 		}

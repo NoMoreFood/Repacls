@@ -29,8 +29,8 @@ bool OperationCheckCanonical::IsAclCanonical(const PACL & tAcl)
 	if (tAcl == nullptr) return true;
 
 	AceOrder oOrderOverall = Unspecified;
-	PACE_ACCESS_HEADER tAce = FirstAce(tAcl);
-	for (ULONG iEntry = 0; iEntry < tAcl->AceCount; tAce = NextAce(tAce), iEntry++)
+	AcePosition oPos;
+	for (; const auto* tAce = oPos.Get(tAcl); oPos = oPos.After(*tAce))
 	{
 		// check inheritance bits
 		const AceOrder oThisAceOrder = DetermineAceOrder(tAce);
@@ -43,10 +43,10 @@ bool OperationCheckCanonical::IsAclCanonical(const PACL & tAcl)
 		oOrderOverall = oThisAceOrder;
 	}
 
-	return true;
+	return oPos.Index == tAcl->AceCount;
 }
 
-OperationCheckCanonical::AceOrder OperationCheckCanonical::DetermineAceOrder(PACE_ACCESS_HEADER tAce)
+OperationCheckCanonical::AceOrder OperationCheckCanonical::DetermineAceOrder(const ACE_ACCESS_HEADER* tAce)
 {
 	// preserve ancestor order within the inherited portion of the acl
 	if (IsInherited(tAce)) return Inherited;

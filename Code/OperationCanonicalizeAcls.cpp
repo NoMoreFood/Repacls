@@ -2,7 +2,6 @@
 #include "OperationCheckCanonical.h"
 #include "DriverKitPartial.h"
 #include "InputOutput.h"
-#include <vector>
 
 OperationCanonicalizeAcls::OperationCanonicalizeAcls(std::queue<std::wstring>&, const std::wstring&) noexcept
 {
@@ -21,25 +20,28 @@ bool OperationCanonicalizeAcls::ProcessAclAction(const WCHAR* sSdPart, ObjectEnt
 		return false;
 	}	
 
-	thread_local std::vector<BYTE> tNewAclBuffer(MAXWORD);
-	PACE_ACCESS_HEADER tNewAce = reinterpret_cast<PACE_ACCESS_HEADER>(tNewAclBuffer.data());
-	for (int iAceOrder = 0; iAceOrder < OperationCheckCanonical::MaxAceOrder; iAceOrder++)
+	// Reorder complete entries without disturbing the source ACL until the copy is ready.
+	thread_local std::array<BYTE, MAXWORD> tNewAclBuffer;
+	size_t iUsed = 0;
+	DWORD iCopied = 0;
+	for (int iAceOrder = 0; iAceOrder < OperationCheckCanonical::MaxAceOrder; ++iAceOrder)
 	{
-		PACE_ACCESS_HEADER tAce = FirstAce(tCurrentAcl);
-		for (ULONG iEntry = 0; iEntry < tCurrentAcl->AceCount; tAce = NextAce(tAce), iEntry++)
+		for (AcePosition oPos; const auto* tAce = oPos.Get(tCurrentAcl); oPos = oPos.After(*tAce))
 		{
-			// copy the ace if it matches the sequential order (explicit deny, explicit allow, ...)
-			if (iAceOrder == OperationCheckCanonical::DetermineAceOrder(tAce))
-			{
-				memcpy(tNewAce, tAce, tAce->AceSize);
-				tNewAce = NextAce(tNewAce);
-			}
+			if (iAceOrder != OperationCheckCanonical::DetermineAceOrder(tAce)) continue;
+			memcpy(&tNewAclBuffer.at(iUsed), tAce, tAce->AceSize);
+			iUsed += tAce->AceSize;
+			++iCopied;
 		}
 	}
+	if (iCopied != tCurrentAcl->AceCount)
+	{
+		InputOutput::AddError(L"Invalid access control entry.", sSdPart);
+		return false;
+	}
 
-	// recopy the updated list back into the original dacl memory space
-	memcpy(FirstAce(tCurrentAcl), tNewAclBuffer.data(),
-		reinterpret_cast<PBYTE>(tNewAce) - tNewAclBuffer.data());
+	// Only replace the entries, preserving the ACL header and unused space.
+	memcpy(AcePosition{}.Get(tCurrentAcl), tNewAclBuffer.data(), iUsed);
 	InputOutput::AddInfo(L"Access control list was canonicalized", sSdPart);
 	return true;
 }
