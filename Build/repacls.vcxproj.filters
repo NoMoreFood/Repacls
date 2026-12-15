@@ -13,9 +13,6 @@
     <ClCompile Include="..\Code\OperationPath.cpp">
       <Filter>Source\Operations</Filter>
     </ClCompile>
-    <ClCompile Include="..\Code\OperationRemoveOrphan.cpp">
-      <Filter>Source\Operations</Filter>
-    </ClCompile>
     <ClCompile Include="..\Code\OperationCheckCanonical.cpp">
       <Filter>Source\Operations</Filter>
     </ClCompile>
@@ -169,9 +166,6 @@
       <Filter>Includes\Operations</Filter>
     </ClInclude>
     <ClInclude Include="..\Code\OperationPath.h">
-      <Filter>Includes\Operations</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Code\OperationRemoveOrphan.h">
       <Filter>Includes\Operations</Filter>
     </ClInclude>
     <ClInclude Include="..\Code\OperationCheckCanonical.h">

@@ -4,46 +4,34 @@
 
 OperationRemoveDomain::OperationRemoveDomain(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList);
-
-	// decode the passed parameter to an account name
-	tDomainSid = GetSidFromName(sSubArgs.at(0));
-
-	// see if names could be resolved
-	if (tDomainSid == nullptr)
+	// limit removal to the specified domain and optionally to unresolved accounts
+	bOrphansOnly = sCommand == L"RemoveOrphans";
+	const auto sSubArgs = ProcessAndCheckArgs(1, oArgList);
+	tDomainSid = GetSidFromName(sSubArgs.front());
+	if (!tDomainSid)
 	{
-		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Invalid domain '{}' specified for parameter '{}'.", sSubArgs.front(), sCommand);
 		std::exit(-1);
 	}
-
-	// do a reverse lookup of the name for reporting
 	sDomainName = GetDomainNameFromSid(tDomainSid);
-
-	// flag this as being an ace-level action
-	AppliesToDacl = true;
-	AppliesToSacl = true;
-	AppliesToGroup = true;
-	AppliesToOwner = true;
+	AppliesToDacl = AppliesToSacl = AppliesToGroup = AppliesToOwner = true;
 
 	// target certain parts of the security descriptor
 	if (sSubArgs.size() > 1) ProcessGranularTargetting(sSubArgs.at(1));
 }
 
-SidActionResult OperationRemoveDomain::DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid)
+SidActionResult OperationRemoveDomain::DetermineSid(const WCHAR* sSdPart, ObjectEntry&, PSID tCurrentSid, PSID&)
 {
-	// see if this sid in the source domain
-	BOOL bDomainSidsEqual = FALSE;
-	if (tCurrentSid == nullptr || EqualDomainSid(tCurrentSid, tDomainSid, &bDomainSidsEqual) == 0 ||
-		bDomainSidsEqual == FALSE)
-	{
-		// no match - cease processing this instruction
-		return Nothing;
-	}
+	BOOL bSameDomain = FALSE;
+	if (!tCurrentSid || !EqualDomainSid(tCurrentSid, tDomainSid, &bSameDomain) || !bSameDomain) return Nothing;
 
-	// update the sid in the ace
-	const std::wstring sSid = GetNameFromSidEx(tCurrentSid);
-	InputOutput::AddInfo(L"Removing account or sid reference '" + sSid + L"' from domain '" + sDomainName + L"'", sSdPart);
-	tResultantSid = nullptr;
+	// only a confirmed unmapped SID qualifies for orphan removal
+	bool bOrphan = false;
+	const auto sSid = GetNameFromSidEx(tCurrentSid, &bOrphan);
+	if (bOrphansOnly && !bOrphan) return Nothing;
+
+	const auto sAction = bOrphansOnly ?
+		L"Removing orphan of security identifier '" : L"Removing account or sid reference '";
+	InputOutput::AddInfo(sAction + sSid + L"' from domain '" + sDomainName + L"'", sSdPart);
 	return Remove;
 }

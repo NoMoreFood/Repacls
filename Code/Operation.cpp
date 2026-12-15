@@ -26,7 +26,6 @@
 #include "OperationPrintDescriptor.h"
 #include "OperationQuiet.h"
 #include "OperationRemoveAccount.h"
-#include "OperationRemoveOrphan.h"
 #include "OperationRemoveDomain.h"
 #include "OperationRemoveRedundant.h"
 #include "OperationRemoveStreams.h"
@@ -95,7 +94,7 @@ std::unique_ptr<Operation> Operation::CreateInstance(std::queue<std::wstring>& o
 		{ L"Quiet", CreateOperation<OperationQuiet> },
 		{ L"RemoveAccount", CreateOperation<OperationRemoveAccount> },
 		{ L"RemoveDomain", CreateOperation<OperationRemoveDomain> },
-		{ L"RemoveOrphans", CreateOperation<OperationRemoveOrphan> },
+		{ L"RemoveOrphans", CreateOperation<OperationRemoveDomain> },
 		{ L"RemoveRedundant", CreateOperation<OperationRemoveRedundant> },
 		{ L"RemoveStreams", CreateOperation<OperationRemoveStreams> },
 		{ L"RemoveStreamsByName", CreateOperation<OperationRemoveStreams> },

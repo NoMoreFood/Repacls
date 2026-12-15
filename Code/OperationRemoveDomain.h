@@ -5,9 +5,8 @@
 class OperationRemoveDomain final : public Operation
 {
 
-	static std::wstring GetCommand() { return L"RemoveDomain"; }
-
 	// operation specific
+	bool bOrphansOnly = false;
 	PSID tDomainSid = nullptr;
 	std::wstring sDomainName;
 

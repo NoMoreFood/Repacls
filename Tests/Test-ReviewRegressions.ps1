@@ -260,6 +260,17 @@ try {
     Assert-That ($result.ExitCode -eq 0 -and $result.Output -match 'Update Successes: 0') `
         'Repeating a persisted grant avoids an unnecessary write'
 
+    # Orphan removal must spare resolvable accounts that a full domain removal would delete.
+    foreach ($case in @(@('-removeorphans', 'S-1-5-32', 'S-1-5-32-544', $true),
+            @('/RemoveDomain', 'S-1-5-32', 'S-1-5-32-544', $false),
+            @('/RemoveOrphans', 'S-1-5-21-111-222-333', 'S-1-5-21-111-222-333-1001', $false))) {
+        $command, $domain, $sid, $keep = $case
+        $result = Invoke-Repacls '/Path' $textFile '/GrantPerms' "${sid}:(R)" `
+            $command "${domain}:DACL" '/FindAccount' "${sid}:DACL" '/WhatIf'
+        Assert-That ($result.ExitCode -eq 0 -and $result.Output -match 'Granting' -and
+            ($result.Output -match 'Found identifier') -eq $keep) "$command applies the correct domain filter to $sid"
+    }
+
     # A depth-limited scan does not need permission to list excluded children.
     $depthDirectory = Join-Path $testRoot 'depth-limited'
     New-Item -Path $depthDirectory -ItemType Directory | Out-Null

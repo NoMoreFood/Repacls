@@ -238,7 +238,6 @@
     <ClCompile Include="..\Code\OperationPrintDescriptor.cpp" />
     <ClCompile Include="..\Code\OperationQuiet.cpp" />
     <ClCompile Include="..\Code\OperationRemoveAccount.cpp" />
-    <ClCompile Include="..\Code\OperationRemoveOrphan.cpp" />
     <ClCompile Include="..\Code\OperationRemoveRedundant.cpp" />
     <ClCompile Include="..\Code\OperationReplaceAccount.cpp" />
     <ClCompile Include="..\Code\OperationReport.cpp" />
@@ -292,7 +291,6 @@
     <ClInclude Include="..\Code\OperationPrintDescriptor.h" />
     <ClInclude Include="..\Code\OperationQuiet.h" />
     <ClInclude Include="..\Code\OperationRemoveAccount.h" />
-    <ClInclude Include="..\Code\OperationRemoveOrphan.h" />
     <ClInclude Include="..\Code\OperationRemoveRedundant.h" />
     <ClInclude Include="..\Code\OperationReplaceAccount.h" />
     <ClInclude Include="..\Code\OperationReport.h" />
