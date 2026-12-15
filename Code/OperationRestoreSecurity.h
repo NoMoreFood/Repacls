@@ -6,12 +6,11 @@ class OperationRestoreSecurity final : public Operation
 {
 
 	std::map<std::wstring, std::vector<BYTE>> oImportMap;
-	std::wstring sFile;
 
 public:
 
 	// overrides
-	bool ProcessSdAction(std::wstring & sFileName, ObjectEntry & tObjectEntry, PSECURITY_DESCRIPTOR & tDescriptor, bool & bDescReplacement) override;
+	PSECURITY_DESCRIPTOR ProcessSdAction(const std::wstring& sFileName, PSECURITY_DESCRIPTOR tDescriptor) override;
 
 	// constructors
 	OperationRestoreSecurity(std::queue<std::wstring> & oArgList, const std::wstring & sCommand);

@@ -2,7 +2,7 @@
 
 #include <iostream>
 
-OperationHelp::OperationHelp(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationHelp::OperationHelp(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	std::wcout <<
 		LR"(

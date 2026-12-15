@@ -8,7 +8,7 @@
 #include <atlstr.h>
 #include <Wscapi.h>
 #include <iwscapi.h>
-#include <clocale>
+#include <fstream>
 #include <climits>
 
 #include <string>
@@ -20,70 +20,35 @@
 
 PSID GetSidFromName(const std::wstring& sAccountName)
 {
-	// for caching
+	// keep the SID storage stable for the lifetime of every operation
 	static std::shared_mutex oMutex;
-	static std::map<std::wstring, PSID> oNameToSidLookup;
-
-	// scope lock for thread safety
+	static std::map<std::wstring, SmartPointer<PSID>> oNameToSidLookup;
 	{
-		std::shared_lock<std::shared_mutex> oLock(oMutex);
-		const auto oInteractor = oNameToSidLookup.find(sAccountName);
-		if (oInteractor != oNameToSidLookup.end())
+		std::shared_lock oLock(oMutex);
+		const auto oEntry = oNameToSidLookup.find(sAccountName);
+		if (oEntry != oNameToSidLookup.end()) return oEntry->second;
+	}
+
+	// accept SID strings directly or resolve the account to an owned SID
+	SmartPointer<PSID> tSid(LocalFree);
+	if (!ConvertStringSidToSid(sAccountName.c_str(), &tSid))
+	{
+		BYTE tBuffer[SECURITY_MAX_SID_SIZE]{};
+		WCHAR sDomain[UNLEN + 1]{};
+		DWORD iSidSize = sizeof(tBuffer), iDomainSize = _countof(sDomain);
+		SID_NAME_USE tUse{};
+		if (LookupAccountName(nullptr, sAccountName.c_str(), tBuffer, &iSidSize, sDomain, &iDomainSize, &tUse))
 		{
-			return oInteractor->second;
+			tSid = LocalAlloc(LMEM_FIXED, iSidSize);
+			if (!tSid) return nullptr;
+			memcpy(tSid, tBuffer, iSidSize);
 		}
+		else if (GetLastError() != ERROR_NONE_MAPPED) return nullptr;
 	}
 
-	// first see if the name looks like a sid
-	SmartPointer<PSID> tSidFromSid(LocalFree, nullptr);
-	if (ConvertStringSidToSid(sAccountName.c_str(), &tSidFromSid) != 0)
-	{
-		// copy into malloc'd memory (consistent with the rest of the cache);
-		// LocalAlloc'd pointer returned by ConvertStringSidToSid freed automatically
-		const DWORD iSidLen = SidLength(tSidFromSid);
-		const auto tSidMem = malloc(iSidLen);
-		if (tSidMem == nullptr) return nullptr;
-		const auto tSidCopy = memcpy(tSidMem, tSidFromSid, iSidLen);
-
-		std::unique_lock<std::shared_mutex> oLock(oMutex);
-		const auto [oEntry, bInserted] = oNameToSidLookup.try_emplace(sAccountName, tSidCopy);
-		if (!bInserted) free(tSidCopy);
-		return oEntry->second;
-	}
-
-	// assume the sid is as large as it possibly can be
-	BYTE tSidFromName[SECURITY_MAX_SID_SIZE] = {};
-	WCHAR sDomainName[UNLEN + 1] = {};
-	DWORD iDomainName = _countof(sDomainName);
-	DWORD iSidSize = sizeof(tSidFromName);
-	SID_NAME_USE tNameUse;
-
-	// do lookup
-	if (LookupAccountName(nullptr, sAccountName.c_str(), (PSID)tSidFromName,
-	                      &iSidSize, sDomainName, &iDomainName, &tNameUse) == 0)
-	{
-		// transient lookup failures must not become permanent negative cache entries
-		if (GetLastError() == ERROR_NONE_MAPPED)
-		{
-			std::unique_lock<std::shared_mutex> oLock(oMutex);
-			return oNameToSidLookup.try_emplace(sAccountName, nullptr).first->second;
-		}
-		return nullptr;
-	}
-
-	// reallocate memory and copy sid to a smaller part of memory and
-	// then add the sid to the cache map
-	const auto tSidMem = malloc(iSidSize);
-	if (tSidMem == nullptr) return nullptr;
-	const auto tSid = memcpy(tSidMem, tSidFromName, iSidSize);
-
-	// scope lock for thread safety
-	{
-		std::unique_lock<std::shared_mutex> oLock(oMutex);
-		const auto [oEntry, bInserted] = oNameToSidLookup.try_emplace(sAccountName, tSid);
-		if (!bInserted) free(tSid);
-		return oEntry->second;
-	}
+	// cache unmapped accounts but allow transient failures to be retried
+	std::unique_lock oLock(oMutex);
+	return oNameToSidLookup.try_emplace(sAccountName, std::move(tSid)).first->second;
 }
 
 std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
@@ -91,23 +56,17 @@ std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
 	// return immediately if sid is null
 	if (tSid == nullptr) return L"";
 
-	// for caching
+	// look up the raw SID bytes without allocating a key for cache hits
 	static std::shared_mutex oMutex;
-	static std::map<PSID, std::wstring, SidCompare> oSidToNameLookup;
-
-	// scope lock for thread safety
+	static std::map<std::string, std::wstring, std::less<>> oSidToNameLookup;
+	const std::string_view sKey(static_cast<const char*>(tSid), SidLength(tSid));
 	{
-		std::shared_lock<std::shared_mutex> oLock(oMutex);
-		const auto oInteractor = oSidToNameLookup.find(tSid);
-		if (oInteractor != oSidToNameLookup.end())
+		std::shared_lock oLock(oMutex);
+		const auto oEntry = oSidToNameLookup.find(sKey);
+		if (oEntry != oSidToNameLookup.end())
 		{
-			// if blank that means the account has no associated name
-			// and likely is an orphan
-			if (oInteractor->second.empty() &&
-				bMarkAsOrphan != nullptr) *bMarkAsOrphan = true;
-
-			// return the found full name
-			return oInteractor->second;
+			if (bMarkAsOrphan) *bMarkAsOrphan = oEntry->second.empty();
+			return oEntry->second;
 		}
 	}
 
@@ -122,11 +81,7 @@ std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
 	                     &iAccountNameSize, sDomainName, &iDomainName, &tNameUse) == 0)
 	{
 		const DWORD iError = GetLastError();
-		if (iError == ERROR_NONE_MAPPED)
-		{
-			if (bMarkAsOrphan != nullptr) *bMarkAsOrphan = true;
-		}
-		else
+		if (iError != ERROR_NONE_MAPPED)
 		{
 			Print(L"ERROR: Unexpected error returned from account lookup ({}).", iError);
 			return L"";
@@ -139,19 +94,11 @@ std::wstring GetNameFromSid(const PSID tSid, bool* bMarkAsOrphan)
 			L"\\" + std::wstring(sAccountName);
 	}
 
-	// copy the sid for storage in our cache table
-	const DWORD iSidLength = SidLength(tSid);
-	const auto tSidMem = malloc(iSidLength);
-	if (tSidMem == nullptr) return L"";
-	const auto tSidCopy = memcpy(tSidMem, tSid, iSidLength);
-
-	// scope lock for thread safety
+	// store an owned key and use the winning lookup if another thread resolved it first
 	std::unique_lock oLock(oMutex);
-	const auto [oEntry, bInserted] = oSidToNameLookup.try_emplace(tSidCopy, sFullName);
-	if (!bInserted) free(tSidCopy);
-
-	// return name
-	return oEntry->second;
+	const auto& sName = oSidToNameLookup.try_emplace(std::string(sKey), std::move(sFullName)).first->second;
+	if (bMarkAsOrphan) *bMarkAsOrphan = sName.empty();
+	return sName;
 }
 
 std::wstring GetNameFromSidEx(const PSID tSid, bool* bMarkAsOrphan)
@@ -258,7 +205,7 @@ std::wstring GenerateAccessMask(DWORD iCurrentMask)
 	return sMaskList;
 }
 
-VOID EnablePrivs() noexcept
+VOID EnablePrivs()
 {
 	// enable privileges already assigned to this process without changing account policy
 	SmartPointer<HANDLE> hToken(CloseHandle, nullptr);
@@ -282,6 +229,46 @@ VOID EnablePrivs() noexcept
 			Print(L"WARNING: Could not enable privilege: {}", sPrivilege);
 		}
 	}
+}
+
+void ReadInputFile(const std::wstring& sPath, const std::function<void(const std::wstring&)>& ProcessLine)
+{
+	// read bytes so invalid UTF-8 and embedded control characters cannot truncate the input
+	std::ifstream fFile(sPath, std::ios::binary);
+	if (!fFile)
+	{
+		Print(L"ERROR: Could not open file '{}'.", sPath);
+		std::exit(-1);
+	}
+
+	auto ReadError = [&]()
+	{
+		Print(L"ERROR: Unable to read UTF-8 input file '{}'.", sPath);
+		std::exit(-1);
+	};
+
+	bool bFirst = true;
+	std::string sBytes;
+	std::wstring sLine;
+	while (std::getline(fFile, sBytes))
+	{
+		// consume the optional UTF-8 marker and Windows line ending
+		if (bFirst && sBytes.starts_with("\xEF\xBB\xBF")) sBytes.erase(0, 3);
+		bFirst = false;
+		if (sBytes.ends_with('\r')) sBytes.pop_back();
+		if (sBytes.empty() || sBytes.size() > INT_MAX || sBytes.find_first_of("\r\x1A\0", 0, 3) != std::string::npos)
+			ReadError();
+
+		// a UTF-8 line never expands to more UTF-16 code units than its byte count
+		sLine.resize(sBytes.size());
+		const int iBytes = static_cast<int>(sBytes.size());
+		const int iLength = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, sBytes.data(), iBytes,
+			sLine.data(), iBytes);
+		if (!iLength) ReadError();
+		sLine.resize(iLength);
+		ProcessLine(sLine);
+	}
+	if (fFile.bad() || !fFile.eof()) ReadError();
 }
 
 HANDLE RegisterFileHandle(HANDLE hFile, const std::wstring& sOperation)
@@ -347,73 +334,31 @@ std::wstring GetAntivirusStateDescription()
 	// ensure CoUninitialize is called for every success path that returns
 	struct ComGuard { ~ComGuard() { CoUninitialize(); } } comGuard;
 
-	// assume not installed by default
-	bool bIsEnabled = false;
-
-	// query the product list
-	IWSCProductList* PtrProductList = nullptr;
-	if (FAILED(CoCreateInstance(__uuidof(WSCProductList), nullptr, CLSCTX_INPROC_SERVER,
-		__uuidof(IWSCProductList), reinterpret_cast<LPVOID*> (&PtrProductList))))
-	{
+	// query each registered product until an active provider is found
+	CComPtr<IWSCProductList> oProducts;
+	LONG iCount = 0;
+	if (FAILED(oProducts.CoCreateInstance(__uuidof(WSCProductList), nullptr, CLSCTX_INPROC_SERVER)) ||
+		FAILED(oProducts->Initialize(WSC_SECURITY_PROVIDER_ANTIVIRUS)) || FAILED(oProducts->get_Count(&iCount)))
 		return L"Unknown";
-	}
 
-	// initialize the antivirus provider list
-	if (FAILED(PtrProductList->Initialize(WSC_SECURITY_PROVIDER_ANTIVIRUS)))
+	for (LONG i = 0; i < iCount; ++i)
 	{
-		PtrProductList->Release();
-		return L"Unknown";
+		CComPtr<IWscProduct> oProduct;
+		WSC_SECURITY_PRODUCT_STATE iState{};
+		if (FAILED(oProducts->get_Item(i, &oProduct)) || FAILED(oProduct->get_ProductState(&iState))) return L"Unknown";
+		if (iState == WSC_SECURITY_PRODUCT_STATE_ON) return L"On";
 	}
-
-	// get the current product count
-	LONG ProductCount = 0;
-	if (FAILED(PtrProductList->get_Count(&ProductCount)))
-	{
-		PtrProductList->Release();
-		return L"Unknown";
-	}
-
-	for (LONG i = 0; i < ProductCount; i++)
-	{
-		// get the product details
-		IWscProduct* PtrProduct = nullptr;
-		if (FAILED(PtrProductList->get_Item(i, &PtrProduct)))
-		{
-			PtrProductList->Release();
-			return L"Unknown";
-		}
-
-		// fetch the product state
-		WSC_SECURITY_PRODUCT_STATE ProductState;
-		if (FAILED(PtrProduct->get_ProductState(&ProductState)))
-		{
-			PtrProduct->Release();
-			PtrProductList->Release();
-			return L"Unknown";
-		}
-
-		bIsEnabled |= (ProductState == WSC_SECURITY_PRODUCT_STATE_ON);
-		PtrProduct->Release();
-	}
-
-	// return status
-	PtrProductList->Release();
-	return (bIsEnabled) ? L"On" : L"Off";
+	return L"Off";
 }
 
 std::wstring FileTimeToString(const FILETIME tFileTime)
 {
-	// the date format function require system time structure
-	SYSTEMTIME tTime;
-	FileTimeToSystemTime(&tFileTime, &tTime);
-
-	// convert the date to a string and return
-	WCHAR sTime[24];
-	GetDateFormatEx(LOCALE_NAME_INVARIANT, LOCALE_USE_CP_ACP, &tTime,
-		L"yyyy'-'MM'-'dd ", sTime, _countof(sTime), nullptr);
-	GetTimeFormatEx(LOCALE_NAME_INVARIANT, LOCALE_USE_CP_ACP, &tTime,
-		L"HH':'mm':'ss", sTime + wcslen(sTime), static_cast<int>((_countof(sTime) - wcslen(sTime))));
-	return { sTime };
+	// leave unavailable timestamps empty
+	SYSTEMTIME tTime{};
+	if ((!tFileTime.dwLowDateTime && !tFileTime.dwHighDateTime) || !FileTimeToSystemTime(&tFileTime, &tTime))
+		return L"";
+	return std::format(L"{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tTime.wYear, tTime.wMonth, tTime.wDay,
+		tTime.wHour, tTime.wMinute, tTime.wSecond);
 }
 
 std::wstring FileSizeToString(const LARGE_INTEGER iFileSize)
@@ -468,45 +413,20 @@ BOOL WriteToFile(const std::wstring& sStringToWrite, HANDLE hFile) noexcept
 		iBytes == sString.size();
 }
 
-VOID InitThreadCom() noexcept
+VOID InitThreadCom()
 {
-	if (thread_local bool bComInitialized = false; !bComInitialized)
+	// balance COM initialization on every thread that uses it
+	struct ThreadCom
 	{
-		bComInitialized = true;
-		const HRESULT hComInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-		if (hComInit != S_OK && hComInit != S_FALSE)
+		ThreadCom()
 		{
-			Print(L"Could not initialize COM.");
-			std::exit(-1);
+			if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+			{
+				Print(L"Could not initialize COM.");
+				std::exit(-1);
+			}
 		}
-	}
-}
-
-BOOL IsSidInDomain(PSID pSid, PSID pDomainSid) noexcept
-{
-	if (!IsValidSid(pSid) || !IsValidSid(pDomainSid)) return FALSE;
-
-	// First try the Win32 API since it has some internal logic for builtin accounts
-	BOOL bDomainSidsEqual = FALSE;
-	if (EqualDomainSid(pSid, pDomainSid, &bDomainSidsEqual) != 0 && bDomainSidsEqual)
-	{
-		return TRUE;
-	}
-
-	// fallback to prefix matching
-	const PSID_IDENTIFIER_AUTHORITY pAuthObj = GetSidIdentifierAuthority(pSid);
-	const PSID_IDENTIFIER_AUTHORITY pAuthDom = GetSidIdentifierAuthority(pDomainSid);
-	if (memcmp(pAuthObj, pAuthDom, sizeof(SID_IDENTIFIER_AUTHORITY)) != 0) return FALSE;
-
-	const PUCHAR pSubCountObj = GetSidSubAuthorityCount(pSid);
-	const PUCHAR pSubCountDom = GetSidSubAuthorityCount(pDomainSid);
-
-	if (*pSubCountObj < *pSubCountDom) return FALSE;
-
-	for (UCHAR i = 0; i < *pSubCountDom; ++i)
-	{
-		if (*GetSidSubAuthority(pSid, i) != *GetSidSubAuthority(pDomainSid, i)) return FALSE;
-	}
-
-	return TRUE;
+		~ThreadCom() { CoUninitialize(); }
+	};
+	thread_local ThreadCom oCom;
 }

@@ -2,60 +2,47 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationBackupSecurity::OperationBackupSecurity(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationBackupSecurity::OperationBackupSecurity(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// exit if there are not enough arguments to parse
-	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(1, oArgList, L"\\0");
+	const auto sPath = NextArgument(oArgList);
 
 	// fetch params
-	hFile = CreateFile(sSubArgs.at(0).c_str(), GENERIC_WRITE,
+	hFile = CreateFile(sPath.c_str(), GENERIC_WRITE,
 		FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
 	// see if names could be resolved
 	if (hFile == INVALID_HANDLE_VALUE)
 	{
 		// complain
-		Print(L"ERROR: Could not create file '{}' specified for parameter '{}'.", sSubArgs.at(0), GetCommand());
+		Print(L"ERROR: Could not create file '{}' specified for parameter '{}'.", sPath, sCommand);
 		std::exit(-1);
 	}
 
-	// write out the file type marker
-	constexpr BYTE hHeader[] = { 0xEF,0xBB,0xBF };
-	DWORD iBytes = 0;
-	if (WriteFile(hFile, &hHeader, _countof(hHeader), &iBytes, nullptr) == 0)
+	// write the UTF-8 marker
+	if (!WriteToFile(L"\uFEFF", hFile))
 	{
-		Print(L"ERROR: Could not write out file type marker '{}'.", GetCommand());
+		Print(L"ERROR: Could not write out file type marker '{}'.", sCommand);
 		std::exit(-1);
 	}
 
-	// flag this as being an ace-level action
+	// process the complete descriptor
 	AppliesToSd = true;
-	AppliesToDacl = true;
-	AppliesToSacl = true;
-	AppliesToOwner = true;
-	AppliesToGroup = true;
 }
 
-bool OperationBackupSecurity::ProcessSdAction(std::wstring& sFileName, ObjectEntry& tObjectEntry, PSECURITY_DESCRIPTOR& tDescriptor, bool& bDescReplacement)
+PSECURITY_DESCRIPTOR OperationBackupSecurity::ProcessSdAction(const std::wstring& sFileName,
+	PSECURITY_DESCRIPTOR tDescriptor)
 {
-	// convert the current security descriptor to a string
-	SmartPointer<WCHAR*> sInfo(LocalFree, nullptr);
-	if (ConvertSecurityDescriptorToStringSecurityDescriptor(tDescriptor, SDDL_REVISION_1,
+	// serialize the current state, including pending component edits
+	SmartPointer<WCHAR*> sInfo(LocalFree);
+	if (!ConvertSecurityDescriptorToStringSecurityDescriptor(tDescriptor, SDDL_REVISION_1,
 		DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
-		&sInfo, nullptr) == 0)
+		&sInfo, nullptr))
 	{
 		InputOutput::AddError(L"Unable to generate string security descriptor.");
-		return false;
 	}
-
-	// write the string to a file
-	const std::wstring sToWrite = sFileName + L"|" + *&sInfo + L"\r\n";
-	if (WriteToFile(sToWrite, hFile) == 0)
+	else if (!WriteToFile(sFileName + L"|" + *sInfo + L"\r\n", hFile))
 	{
 		InputOutput::AddError(L"Unable to write security descriptor.");
-		return false;
 	}
-
-	// cleanup
-	return false;
+	return nullptr;
 }

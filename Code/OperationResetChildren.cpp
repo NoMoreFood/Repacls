@@ -2,7 +2,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationResetChildren::OperationResetChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationResetChildren::OperationResetChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// setup null ace for allowing inheritance
 	InitializeAcl(&tAclNull, sizeof(tAclNull), ACL_REVISION);
@@ -12,7 +12,7 @@ OperationResetChildren::OperationResetChildren(std::queue<std::wstring> & oArgLi
 	AppliesToSacl = true;
 	AppliesToChildrenOnly = true;
 	ExclusiveOperation = true;
-	SpecialCommitFlags = UNPROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
+	EnableInheritance = true;
 }
 
 bool OperationResetChildren::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement) noexcept
@@ -24,6 +24,6 @@ bool OperationResetChildren::ProcessAclAction(const WCHAR * const sSdPart, Objec
 	// setting the null acl will overwrite all explicit entries
 	tCurrentAcl = &tAclNull;
 
-	// nothing to do -- the special commit flags will take care of it
+	// commit the ACL with inheritance enabled
 	return true;
 }

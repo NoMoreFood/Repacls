@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <format>
+#include <functional>
 #include <iostream>
 
 typedef struct ObjectEntry
@@ -83,7 +84,7 @@ constexpr std::wstring OutToCsv(Args const&... args)
 	for (std::wstring_view field : { std::wstring_view{ args }... })
 	{
 		out += out.empty() ? L"\"" : L",\"";
-		for (WCHAR character : field)
+		for (const WCHAR character : field)
 		{
 			if (character == L'"') out += L'"';
 			out += character;
@@ -93,10 +94,12 @@ constexpr std::wstring OutToCsv(Args const&... args)
 	return out + L"\n";
 }
 
+// serialize complete lines across all format argument types
+inline std::mutex oPrintMutex;
+
 template<typename... Args>
-void Print(std::wformat_string<Args...> fmt, Args&&... args) noexcept
+void Print(std::wformat_string<Args...> fmt, Args&&... args)
 {
-	static std::mutex oPrintMutex;
 	const std::wstring sLine = std::format(fmt, std::forward<Args>(args)...) + L"\n";
 	std::lock_guard<std::mutex> oLock(oPrintMutex);
 	std::wcout << sLine;
@@ -128,21 +131,19 @@ public:
 	bool AppliesToSd = false;
 	bool AppliesToObject = false;
 
-	bool AppliesToRootOnly = false;
 	bool AppliesToChildrenOnly = false;
 	bool ExclusiveOperation = false;
 
-	DWORD SpecialCommitFlags = 0;
-	PSID DefaultSidWhenEmpty = nullptr;
+	bool EnableInheritance = false;
 
-	virtual bool ProcessSdAction(std::wstring & sFileName, ObjectEntry & tObjectEntry, PSECURITY_DESCRIPTOR & tDescriptor, bool & bDescReplacement) { return false; }
+	// descriptor readers return null, a restore returns a separately owned replacement
+	virtual PSECURITY_DESCRIPTOR ProcessSdAction(const std::wstring&, PSECURITY_DESCRIPTOR) { return nullptr; }
 	virtual bool ProcessAclAction(const WCHAR * sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement);
-	virtual bool ProcessSidAction(const WCHAR * sSdPart, ObjectEntry & tObjectEntry, PSID & tCurrentSid, bool & bSidReplacement);
+	bool ProcessSidAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PSID& tCurrentSid);
 	virtual SidActionResult DetermineSid(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID const tCurrentSid, PSID & tResultantSid) { return Nothing; }
 	virtual void ProcessObjectAction(ObjectEntry & tObjectEntry) { }
 	static PSID GetSidFromAce(PACE_ACCESS_HEADER tAce) noexcept;
 
 	static std::unique_ptr<Operation> CreateInstance(std::queue<std::wstring>& oArgList);
-	Operation(std::queue<std::wstring> & oArgList) noexcept;
-	virtual ~Operation() { if (DefaultSidWhenEmpty != nullptr) FreeSid(DefaultSidWhenEmpty); }
+	virtual ~Operation() = default;
 };

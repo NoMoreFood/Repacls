@@ -3,18 +3,18 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationInheritChildren::OperationInheritChildren(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;
 	AppliesToSacl = true;
 	AppliesToChildrenOnly = true;
 	ExclusiveOperation = true;
-	SpecialCommitFlags = UNPROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
+	EnableInheritance = true;
 }
 
 bool OperationInheritChildren::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PACL & tCurrentAcl, bool & bAclReplacement) noexcept
 {
-	// nothing to do -- the special commit flags will take care of it
+	// commit the ACL with inheritance enabled
 	return true;
 }

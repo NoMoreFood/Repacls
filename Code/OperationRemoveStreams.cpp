@@ -5,7 +5,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationRemoveStreams::OperationRemoveStreams(std::queue<std::wstring>& oArgList, const std::wstring& sCommand) : Operation(oArgList)
+OperationRemoveStreams::OperationRemoveStreams(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
 	// load function pointer to query file information
 	const HMODULE hModule = GetModuleHandle(L"ntdll.dll");

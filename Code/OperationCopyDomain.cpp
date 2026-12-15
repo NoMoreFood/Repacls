@@ -3,7 +3,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationCopyDomain::OperationCopyDomain(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationCopyDomain::OperationCopyDomain(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// exit if there are not enough arguments to parse
 	const std::vector<std::wstring> sSubArgs = ProcessAndCheckArgs(2, oArgList);

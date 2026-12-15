@@ -134,7 +134,7 @@ class CaptureDescriptor final : public Operation
 public:
 	std::vector<std::wstring> Snapshots;
 
-	CaptureDescriptor(std::queue<std::wstring>& arguments, bool checkAbsentAcls = false) : Operation(arguments)
+	explicit CaptureDescriptor(bool checkAbsentAcls = false)
 	{
 		AppliesToSd = true;
 		AppliesToDacl = AppliesToSacl = checkAbsentAcls;
@@ -146,11 +146,11 @@ public:
 		return false;
 	}
 
-	bool ProcessSdAction(std::wstring&, ObjectEntry&, PSECURITY_DESCRIPTOR& descriptor, bool&) override
+	PSECURITY_DESCRIPTOR ProcessSdAction(const std::wstring&, PSECURITY_DESCRIPTOR descriptor) override
 	{
 		Snapshots.push_back(Describe(descriptor, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
 			DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION));
-		return false;
+		return nullptr;
 	}
 };
 
@@ -308,6 +308,17 @@ void CheckIdentityMappings(const std::wstring& directory)
 	}
 }
 
+void CheckConditionalRestore(const std::wstring& directory)
+{
+	// the logical OR inside a conditional ACE is part of the descriptor
+	const auto path = directory + L"\\conditional.backup";
+	std::ofstream(path) << "regression|D:(XA;;FR;;;WD;((@User.Test == 1) || (@User.Test == 2)))\n";
+	auto restore = MakeOperation({ L"/RestoreSecurity", path });
+	SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree, restore->ProcessSdAction(L"regression", nullptr));
+	Require(descriptor.IsValid() && Describe(descriptor, DACL_SECURITY_INFORMATION).find(L"||") != std::wstring::npos,
+		"Retain conditional expressions when restoring descriptors");
+}
+
 void CheckCallbackObjectAces()
 {
 	// replace differently sized SIDs while retaining optional GUIDs and callback data
@@ -398,13 +409,12 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 	auto audit = MakeOperation({ L"/ReplaceAccount", L"S-1-1-0:S-1-5-11:SACL" });
 	auto after = MakeOperation({ L"/BackupSecurity", afterPath });
 	auto extraGrant = MakeOperation({ L"/GrantPerms", L"S-1-5-32-545:(W)" });
-	std::queue<std::wstring> arguments;
-	CaptureDescriptor capture(arguments);
+	CaptureDescriptor capture;
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
 	Processor processor({ before.get(), grant.get(), owner.get(), group.get(), audit.get(), after.get(),
-		extraGrant.get(), &capture }, true, true, true, true);
+		extraGrant.get(), &capture });
 	processor.AnalyzeSecurity(entry);
 	const auto original = ReadBackup(beforePath);
 	const auto updated = ReadBackup(afterPath);
@@ -421,8 +431,8 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 
 	// granting access to a null DACL must publish the newly present ACL
 	InitialDescriptor = L"O:SYG:SYD:NO_ACCESS_CONTROL";
-	CaptureDescriptor nullCapture(arguments);
-	Processor nullProcessor({ grant.get(), &nullCapture }, true, true, true, true);
+	CaptureDescriptor nullCapture;
+	Processor nullProcessor({ grant.get(), &nullCapture });
 	nullProcessor.AnalyzeSecurity(entry);
 	Require(nullCapture.Snapshots[0].find(L"(A;;FR;;;WD)") != std::wstring::npos &&
 		nullCapture.Snapshots[0].find(L"NO_ACCESS_CONTROL") == std::wstring::npos, "Publish replacement of a null DACL");
@@ -446,13 +456,12 @@ void CheckRestoreProtection(const std::wstring& directory)
 			auto restore = MakeOperation({ L"/RestoreSecurity", path });
 			auto grant = MakeOperation({ L"/GrantPerms", L"S-1-5-32-545:(W)" });
 			auto inherit = MakeOperation({ L"/InheritChildren" });
-			std::queue<std::wstring> arguments;
-			CaptureDescriptor capture(arguments);
+			CaptureDescriptor capture;
 			ObjectEntry entry{};
 			entry.Name = L"regression";
 			entry.ObjectType = SE_FILE_OBJECT;
 			entry.Depth = 1;
-			Processor processor({ grant.get(), restore.get(), &capture }, true, true, true, true);
+			Processor processor({ grant.get(), restore.get(), &capture });
 			processor.AnalyzeSecurity(entry);
 			const DWORD daclFlags = PROTECTED_DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
 			const DWORD saclFlags = PROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_SACL_SECURITY_INFORMATION;
@@ -466,8 +475,8 @@ void CheckRestoreProtection(const std::wstring& directory)
 				"Descriptor readers see restored SACL protection");
 
 			// the last inheritance operation governs both commit flags and descriptor readers
-			CaptureDescriptor inheritedCapture(arguments);
-			Processor inheritedProcessor({ restore.get(), inherit.get(), &inheritedCapture }, true, true, true, true);
+			CaptureDescriptor inheritedCapture;
+			Processor inheritedProcessor({ restore.get(), inherit.get(), &inheritedCapture });
 			inheritedProcessor.AnalyzeSecurity(entry);
 			Require((CommittedInformation & daclFlags) == UNPROTECTED_DACL_SECURITY_INFORMATION &&
 				(CommittedInformation & saclFlags) == UNPROTECTED_SACL_SECURITY_INFORMATION, "Later inheritance wins");
@@ -484,12 +493,11 @@ void CheckRestoreProtection(const std::wstring& directory)
 	absentFile << "regression|O:SYG:SY\n";
 	absentFile.close();
 	auto restoreAbsent = MakeOperation({ L"/RestoreSecurity", absentPath });
-	std::queue<std::wstring> arguments;
-	CaptureDescriptor absentCapture(arguments, true);
+	CaptureDescriptor absentCapture(true);
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor absentProcessor({ restoreAbsent.get(), &absentCapture }, true, true, true, true);
+	Processor absentProcessor({ restoreAbsent.get(), &absentCapture });
 	absentProcessor.AnalyzeSecurity(entry);
 	Require(absentProcessor.ItemsUpdatedSuccess == 1ull && !InputOutput::HadErrors(), "Restore absent ACLs safely");
 	InitialDescriptor.clear();
@@ -526,11 +534,11 @@ void CheckMissingRestoredIdentities(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = L"regression";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor processor({ restore.get(), find.get(), replace.get() }, true, true, true, true);
+	Processor processor({ restore.get(), find.get(), replace.get() });
 	processor.AnalyzeSecurity(entry);
 	Require(!(CommittedInformation & (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION)),
 		"Restoring absent identities does not attempt to clear the owner or group");
-	Processor ownerProcessor({ restore.get(), owner.get() }, true, true, true, true);
+	Processor ownerProcessor({ restore.get(), owner.get() });
 	ownerProcessor.AnalyzeSecurity(entry);
 	Require((CommittedInformation & OWNER_SECURITY_INFORMATION) && !InputOutput::HadErrors(),
 		"SetOwner fills an absent restored owner");
@@ -560,7 +568,7 @@ void CheckMixedPathLogging(const std::wstring& directory)
 class DeleteRegistryEntry final : public Operation
 {
 public:
-	DeleteRegistryEntry(std::queue<std::wstring>& arguments) : Operation(arguments) { AppliesToObject = true; }
+	DeleteRegistryEntry() { AppliesToObject = true; }
 	void ProcessObjectAction(ObjectEntry& entry) override
 	{
 		Require(RegDeleteKey(HKEY_CURRENT_USER, entry.NameExtended.c_str()) == ERROR_SUCCESS,
@@ -579,9 +587,8 @@ void CheckRegistryDeletion()
 	SmartPointer<HKEY> key(RegCloseKey);
 	Require(RegCreateKeyEx(HKEY_CURRENT_USER, entry.NameExtended.c_str(), 0, nullptr, 0,
 		KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS, "Create registry enumeration fixture");
-	std::queue<std::wstring> arguments;
-	DeleteRegistryEntry remove(arguments);
-	Processor processor({ &remove }, false, false, false, false);
+	DeleteRegistryEntry remove;
+	Processor processor({ &remove });
 	ObjectRegistry registry(processor);
 	InputOutput::HadErrors() = false;
 	registry.GetChildObjects(entry);
@@ -598,7 +605,7 @@ void CheckSecurityReadFailure(const std::wstring& directory)
 	ObjectEntry entry{};
 	entry.Name = directory + L"\\missing-security-target";
 	entry.ObjectType = SE_FILE_OBJECT;
-	Processor processor({ find.get() }, true, false, false, false);
+	Processor processor({ find.get() });
 	processor.AnalyzeSecurity(entry);
 	Require(processor.ItemsReadFailures == 1ull && InputOutput::HadErrors(), "Record security read failures");
 }
@@ -615,6 +622,7 @@ int wmain(int argc, WCHAR* argv[])
 		CheckAclGrowthLimit();
 		CheckConditionalGrant();
 		CheckIdentityMappings(argv[1]);
+		CheckConditionalRestore(argv[1]);
 		CheckCallbackObjectAces();
 		CheckDescriptorPipeline(argv[1]);
 		CheckRestoreProtection(argv[1]);

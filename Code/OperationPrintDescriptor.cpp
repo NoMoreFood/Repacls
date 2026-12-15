@@ -3,29 +3,23 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationPrintDescriptor::OperationPrintDescriptor(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationPrintDescriptor::OperationPrintDescriptor(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
-	// flag this as being an ace-level action
+	// process the complete descriptor
 	AppliesToSd = true;
-	AppliesToDacl = true;
-	AppliesToSacl = true;
-	AppliesToOwner = true;
-	AppliesToGroup = true;
 }
 
-bool OperationPrintDescriptor::ProcessSdAction(std::wstring & sFileName, ObjectEntry & tObjectEntry, PSECURITY_DESCRIPTOR & tDescriptor, bool & bDescReplacement)
+PSECURITY_DESCRIPTOR OperationPrintDescriptor::ProcessSdAction(const std::wstring& sFileName,
+	PSECURITY_DESCRIPTOR tDescriptor)
 {
-	// convert the current security descriptor to a string
-	SmartPointer<WCHAR*> sInfo (LocalFree, nullptr);
-	if (ConvertSecurityDescriptorToStringSecurityDescriptor(tDescriptor, SDDL_REVISION_1,
+	// serialize the current state, including pending component edits
+	SmartPointer<WCHAR*> sInfo(LocalFree);
+	if (!ConvertSecurityDescriptorToStringSecurityDescriptor(tDescriptor, SDDL_REVISION_1,
 		DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
-		&sInfo, nullptr) == 0)
+		&sInfo, nullptr))
 	{
 		InputOutput::AddError(L"Unable to generate string security descriptor.");
-		return false;
 	}
-
-	// write to screen
-	InputOutput::AddInfo(L"SD: " + std::wstring(sInfo), L"", true);
-	return false;
+	else InputOutput::AddInfo(L"SD: " + std::wstring(*sInfo), L"", true);
+	return nullptr;
 }

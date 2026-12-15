@@ -7,7 +7,7 @@
 
 SmartPointer<HANDLE> OperationLog::hLogHandle(CloseHandle);
 
-OperationLog::OperationLog(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationLog::OperationLog(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// exit if there are not enough arguments to parse
 	const std::vector<std::wstring> sLogFile = ProcessAndCheckArgs(1, oArgList, L"\\0");

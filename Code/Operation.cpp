@@ -169,7 +169,7 @@ bool Operation::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObj
 		// convenience variable for sid associated with ace
 		PSID const tCurrentSid = GetSidFromAce(tAce);
 
-		PSID tResultantSid;
+		PSID tResultantSid = nullptr;
 		const SidActionResult tResult = DetermineSid(sSdPart, tObjectEntry, tCurrentSid, tResultantSid);
 
 		if (tResult == Remove)
@@ -181,7 +181,7 @@ bool Operation::ProcessAclAction(const WCHAR * const sSdPart, ObjectEntry & tObj
 		}
 		else if (tResult == Replace)
 		{
-			PSID const tOldSid = GetSidFromAce(tAce);
+			PSID const tOldSid = tCurrentSid;
 			PSID const tNewSid = tResultantSid;
 			if (tNewSid == nullptr)
 			{
@@ -270,45 +270,23 @@ std::vector<std::wstring> Operation::SplitArgs(std::wstring sInput, const std::w
 	return { oFirst, oLast };
 }
 
-bool Operation::ProcessSidAction(const WCHAR * const sSdPart, ObjectEntry & tObjectEntry, PSID & tCurrentSid, bool & bSidReplacement)
+bool Operation::ProcessSidAction(const WCHAR* sSdPart, ObjectEntry& tObjectEntry, PSID& tCurrentSid)
 {
-	PSID tResultantSid;
-	const SidActionResult tResult = DetermineSid(sSdPart, tObjectEntry, tCurrentSid, tResultantSid);
-	bool bMadeChange = false;
+	PSID tResultantSid = nullptr;
+	const auto tResult = DetermineSid(sSdPart, tObjectEntry, tCurrentSid, tResultantSid);
+	if (tResult == Nothing) return false;
 
-	if (tResult == Remove)
+	// use the built-in Administrators group when removing an owner or group
+	if (tResult == Remove) tResultantSid = GetSidFromName(L"S-1-5-32-544");
+	if (!tResultantSid)
 	{
-		// populate the default sid value to be used if the sid is empty
-		tCurrentSid = DefaultSidWhenEmpty;
-		bMadeChange = true;
+		InputOutput::AddError(L"Unable to resolve replacement SID.", sSdPart);
+		return false;
 	}
-	else if (tResult == Replace)
-	{
-		if (tResultantSid == nullptr)
-		{
-			InputOutput::AddError(L"Unable to resolve replacement SID.", sSdPart);
-			return false;
-		}
-
-		// only process change if sid is actually different
-		if (SidNotMatch(tCurrentSid, tResultantSid))
-		{
-			// substitute sid
-			tCurrentSid = tResultantSid;
-			bMadeChange = true;
-		}
-	}
-
-	// return flag to indicate something has actually changed
-	return bMadeChange;
+	if (SidMatch(tCurrentSid, tResultantSid)) return false;
+	tCurrentSid = tResultantSid;
+	return true;
 }
-
-Operation::Operation(std::queue<std::wstring> & oArgList) noexcept
-{
-	SID_IDENTIFIER_AUTHORITY tAuthNt = SECURITY_NT_AUTHORITY;
-	AllocateAndInitializeSid(&tAuthNt, 2, SECURITY_BUILTIN_DOMAIN_RID,
-		DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &DefaultSidWhenEmpty);
-};
 
 std::vector<std::wstring> Operation::ProcessAndCheckArgs(int iArgsRequired, std::queue<std::wstring> & oArgList, const std::wstring & sDelimiter)
 {

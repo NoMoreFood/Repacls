@@ -5,7 +5,7 @@
 #include <climits>
 #include <string_view>
 
-OperationLocateText::OperationLocateText(std::queue<std::wstring>& oArgList, const std::wstring& sCommand) : Operation(oArgList)
+OperationLocateText::OperationLocateText(std::queue<std::wstring>& oArgList, const std::wstring& sCommand)
 {
 	// exit if there are not enough arguments to parse
 	const std::vector<std::wstring> sReportFile = ProcessAndCheckArgs(1, oArgList, L"\\0");

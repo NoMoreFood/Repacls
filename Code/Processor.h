@@ -9,16 +9,10 @@ class Processor final
 {
 protected:
 
-	bool bFetchDacl = false;
-	bool bFetchSacl = false;
-	bool bFetchOwner = false;
-	bool bFetchGroup = false;
-
 	SECURITY_INFORMATION iInformationToLookup = 0;
 	std::vector<Operation*> oOperationList;
 
 	ConcurrentQueue<ObjectEntry> oQueue;
-	std::atomic<ULONGLONG> iFilesToProcess;
 
 public:
 
@@ -32,8 +26,5 @@ public:
 
 	void AnalyzeSecurity(ObjectEntry& oEntry);
 
-	static void CompleteEntry(ObjectEntry& oEntry);
-
-	Processor(const std::vector<Operation*>& poOperationList, bool pbFetchDacl, bool pbFetchSacl, bool pbFetchOwner, bool pbFetchGroup);
-	~Processor() = default;
+	explicit Processor(std::vector<Operation*> oOperations);
 };

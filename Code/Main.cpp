@@ -96,7 +96,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 	Print(L"= Repacls Version {} by Bryan Berns", sVersion);
 	Print(L"===============================================================================");
 
-	// translate
+	// collect arguments
 	std::queue<std::wstring> oArgList;
 	for (int iArg = 1; iArg < iArgs; iArg++)
 	{
@@ -108,10 +108,6 @@ int wmain(int iArgs, WCHAR * aArgs[])
 
 	// flag to track if more than one exclusive operation was specified
 	bool bExclusiveOperation = false;
-	bool bFetchDacl = false;
-	bool bFetchSacl = false;
-	bool bFetchOwner = false;
-	bool bFetchGroup = false;
 
 	// process each argument in the queue
 	std::vector<std::unique_ptr<Operation>> oOperations;
@@ -136,12 +132,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 				std::exit(-1);
 			}
 
-			// track exclusivity and data that we must fetch 
 			bExclusiveOperation |= oOperation->ExclusiveOperation;
-			bFetchDacl |= oOperation->AppliesToDacl;
-			bFetchSacl |= oOperation->AppliesToSacl;
-			bFetchOwner |= oOperation->AppliesToOwner;
-			bFetchGroup |= oOperation->AppliesToGroup;
 
 			// add to the list of operations 
 			oOperationList.push_back(oOperation.get());
@@ -178,7 +169,7 @@ int wmain(int iArgs, WCHAR * aArgs[])
 
 	// do the scan
 	const ULONGLONG iTimeStart = GetTickCount64();
-	Processor oProcessor(oOperationList, bFetchDacl, bFetchSacl, bFetchOwner, bFetchGroup);
+	Processor oProcessor(std::move(oOperationList));
 	BeginScan(oProcessor);
 	const ULONGLONG iTimeStop = GetTickCount64();
 

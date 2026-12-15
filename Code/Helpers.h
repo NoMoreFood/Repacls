@@ -4,25 +4,26 @@
 #include <sddl.h>
 #include <string>
 #include <functional>
+#include <regex>
 
 #include "Operation.h"
 
 // helper functions
-VOID EnablePrivs() noexcept;
+VOID EnablePrivs();
 PSID GetSidFromName(const std::wstring & sAccountName);
 std::wstring GetNameFromSid(PSID tSid, bool * bMarkAsOrphan = nullptr);
 std::wstring GetNameFromSidEx(PSID tSid, bool * bMarkAsOrphan = nullptr);
 std::wstring GetDomainNameFromSid(PSID tSid);
 std::wstring GenerateAccessMask(DWORD iCurrentMask);
 std::wstring GenerateInheritanceFlags(DWORD iCurrentFlags);
+void ReadInputFile(const std::wstring& sPath, const std::function<void(const std::wstring&)>& ProcessLine);
 HANDLE RegisterFileHandle(HANDLE hFile, const std::wstring & sOperation);
 std::wstring GetAntivirusStateDescription();
 std::wstring FileTimeToString(FILETIME tFileTime);
 std::wstring FileSizeToString(LARGE_INTEGER iFileSize);
 std::wstring FileAttributesToString(DWORD iAttributes);
 BOOL WriteToFile(const std::wstring & sStringToWrite, HANDLE hFile) noexcept;
-VOID InitThreadCom() noexcept;
-BOOL IsSidInDomain(PSID pSid, PSID pDomainSid) noexcept;
+VOID InitThreadCom();
 
 // helper typedefs
 struct SidCompare
@@ -49,8 +50,8 @@ public:
     SmartPointer(const SmartPointer&) = delete;
     SmartPointer& operator=(const SmartPointer&) = delete;
 
-    SmartPointer(std::function<void(T)> cleanup) noexcept : m_cleanup(std::move(cleanup)), m_data(nullptr) {}
-    SmartPointer(std::function<void(T)> cleanup, T data) noexcept : m_cleanup(std::move(cleanup)), m_data(data) {}
+    SmartPointer(std::function<void(T)> cleanup, T data = nullptr) noexcept :
+        m_cleanup(std::move(cleanup)), m_data(data) {}
 
     ~SmartPointer()
     {

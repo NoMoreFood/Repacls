@@ -3,7 +3,7 @@
 #include "InputOutput.h"
 #include "Helpers.h"
 
-OperationCheckCanonical::OperationCheckCanonical(std::queue<std::wstring> & oArgList, const std::wstring & sCommand) : Operation(oArgList)
+OperationCheckCanonical::OperationCheckCanonical(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
 	// flag this as being an ace-level action
 	AppliesToDacl = true;
