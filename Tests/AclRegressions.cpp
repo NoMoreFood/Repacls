@@ -59,17 +59,19 @@ bool CanRead(PACL acl)
 	Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &token) != 0 &&
 		DuplicateToken(token, SecurityImpersonation, &impersonation) != 0, "Create access-check token");
 	GENERIC_MAPPING mapping{ FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
-	BYTE privileges[2048]{};
+	struct { PRIVILEGE_SET Set; std::array<BYTE, 2048> Extra; } privileges{};
 	DWORD size = sizeof(privileges), granted = 0;
 	BOOL allowed = FALSE;
 	Require(AccessCheck(&descriptor, impersonation, FILE_READ_DATA, &mapping,
-		reinterpret_cast<PPRIVILEGE_SET>(privileges), &size, &granted, &allowed) != 0, "Run access check");
+		&privileges.Set, &size, &granted, &allowed) != 0, "Run access check");
 	return allowed != FALSE;
 }
 
 DWORD ReadTestSecurity(LPCWSTR name, SE_OBJECT_TYPE type, SECURITY_INFORMATION information,
-	PSID* owner, PSID* group, PACL* dacl, PACL* sacl, PSECURITY_DESCRIPTOR* descriptor)
+	PSID* owner, PSID* group, PACL* dacl, PACL* sacl, PSECURITY_DESCRIPTOR* descriptor) noexcept
 {
+	if (!descriptor) return ERROR_INVALID_PARAMETER;
+
 	// provide real Windows descriptors without requiring access to privileged object storage
 	if (InitialDescriptor.empty())
 		return GetNamedSecurityInfoW(name, type, information, owner, group, dacl, sacl, descriptor);
@@ -108,16 +110,23 @@ NET_API_STATUS EnumerateTestShares(LPWSTR, DWORD, LPBYTE* buffer, DWORD,
 	LPDWORD read, LPDWORD total, LPDWORD resume)
 {
 	// exercise discovery with duplicate aliases, descendants, and unrelated paths
-	const DWORD count = static_cast<DWORD>(TestShares.size());
-	const auto status = NetApiBufferAllocate(count * sizeof(SHARE_INFO_2), reinterpret_cast<LPVOID*>(buffer));
+	if (!buffer || !read || !total || !resume) return ERROR_INVALID_PARAMETER;
+	DWORD count = 0, size = 0;
+	if (FAILED(SizeTToDWord(TestShares.size(), &count)) ||
+		FAILED(SizeTToDWord(TestShares.size() * sizeof(SHARE_INFO_2), &size))) return ERROR_ARITHMETIC_OVERFLOW;
+	void* storage = nullptr;
+	const auto status = NetApiBufferAllocate(size, &storage);
 	if (status != NERR_Success) return status;
-	auto entries = reinterpret_cast<SHARE_INFO_2*>(*buffer);
-	ZeroMemory(entries, count * sizeof(SHARE_INFO_2));
-	for (DWORD index = 0; index < count; ++index)
+	*buffer = static_cast<LPBYTE>(storage);
+
+	size_t index = 0;
+	for (auto& entry : std::span(static_cast<SHARE_INFO_2*>(storage), count))
 	{
-		entries[index].shi2_netname = TestShares[index].first.data();
-		entries[index].shi2_path = TestShares[index].second.data();
-		entries[index].shi2_type = STYPE_DISKTREE;
+		auto& [name, path] = TestShares.at(index++);
+		entry = {};
+		entry.shi2_netname = name.data();
+		entry.shi2_path = path.data();
+		entry.shi2_type = STYPE_DISKTREE;
 	}
 	*read = *total = count;
 	*resume = 0;
@@ -133,7 +142,7 @@ class CaptureDescriptor final : public Operation
 public:
 	std::vector<std::wstring> Snapshots;
 
-	explicit CaptureDescriptor(bool checkAbsentAcls = false)
+	explicit CaptureDescriptor(bool checkAbsentAcls = false) noexcept
 	{
 		AppliesToSd = true;
 		AppliesToDacl = AppliesToSacl = checkAbsentAcls;
@@ -164,7 +173,7 @@ void CheckCanonicalization()
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse canonicalization fixture");
 		PACL acl = nullptr;
-		BOOL present, defaulted;
+		BOOL present = FALSE, defaulted = FALSE;
 		GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
 		Require(CanRead(acl), "Inherited fixture initially allows read");
 		bool cleanup = false;
@@ -194,7 +203,7 @@ void CheckAuditRedundancy()
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse audit fixture");
 		PACL acl = nullptr;
-		BOOL present, defaulted;
+		BOOL present = FALSE, defaulted = FALSE;
 		GetSecurityDescriptorSacl(descriptor, &present, &acl, &defaulted);
 		const auto before = DescribeAcl(acl, true);
 		bool cleanup = false;
@@ -217,7 +226,7 @@ void CheckCompactionPrecedence()
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse compaction fixture");
 		PACL acl = nullptr;
-		BOOL present, defaulted;
+		BOOL present = FALSE, defaulted = FALSE;
 		GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
 		const bool allowed = CanRead(acl);
 		bool cleanup = false;
@@ -232,9 +241,10 @@ void CheckAclGrowthLimit()
 {
 	// a nearly full ACL must remain valid when a replacement SID does not fit
 	auto operation = MakeOperation({ L"/ReplaceAccount", L"S-1-1-0:S-1-5-21-1-2-3-1001:DACL" });
-	std::vector<BYTE> storage(MAXWORD & ~3u);
-	PACL acl = reinterpret_cast<PACL>(storage.data());
-	Require(InitializeAcl(acl, static_cast<DWORD>(storage.size()), ACL_REVISION) != 0, "Initialize large ACL");
+	constexpr DWORD capacity = MAXWORD & ~3u;
+	std::vector<BYTE> storage(capacity);
+	PACL acl = NativeRecord<ACL>(storage.data(), storage.size(), 0);
+	Require(InitializeAcl(acl, capacity, ACL_REVISION) != 0, "Initialize large ACL");
 	Require(AddAccessAllowedAce(acl, ACL_REVISION, FILE_READ_DATA, GetSidFromName(L"S-1-1-0")) != 0,
 		"Add replacement target to large ACL");
 	while (AddAccessAllowedAce(acl, ACL_REVISION, FILE_READ_DATA, GetSidFromName(L"S-1-5-18"))) {}
@@ -248,7 +258,7 @@ void CheckAclGrowthLimit()
 	InputOutput::HadErrors() = false;
 
 	// unused capacity must not cause a valid replacement to be rejected
-	InitializeAcl(acl, static_cast<DWORD>(storage.size()), ACL_REVISION);
+	InitializeAcl(acl, capacity, ACL_REVISION);
 	AddAccessAllowedAce(acl, ACL_REVISION, FILE_READ_DATA, GetSidFromName(L"S-1-1-0"));
 	Require(operation->ProcessAclAction(L"DACL", entry, acl, cleanup) && IsValidAcl(acl),
 		"SID replacement uses available ACL capacity");
@@ -263,7 +273,7 @@ void CheckConditionalGrant()
 		L"D:(XA;;FR;;;WD;(@User.Test == 1))", SDDL_REVISION_1, &descriptor, nullptr) != 0,
 		"Parse conditional permission fixture");
 	PACL acl = nullptr;
-	BOOL present, defaulted;
+	BOOL present = FALSE, defaulted = FALSE;
 	GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
 	auto operation = MakeOperation({ L"/GrantPerms", L"S-1-1-0:(R)" });
 	bool cleanup = false;
@@ -293,7 +303,7 @@ void CheckIdentityMappings(const std::wstring& directory)
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse identity-map fixture");
 		PACL acl = nullptr;
-		BOOL present, defaulted;
+		BOOL present = FALSE, defaulted = FALSE;
 		GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
 		bool cleanup = false;
 		ObjectEntry entry{};
@@ -318,10 +328,10 @@ void CheckMapCopies(const std::wstring& directory)
 		SDDL_REVISION_1, &descriptor, nullptr), "Parse copy fixture");
 
 	ObjectEntry entry{};
-	for (bool audit : { false, true })
+	for (const bool audit : { false, true })
 	{
 		PACL acl = nullptr;
-		BOOL present, defaulted;
+		BOOL present = FALSE, defaulted = FALSE;
 		if (audit) GetSecurityDescriptorSacl(descriptor, &present, &acl, &defaulted);
 		else GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
 		bool cleanup = false;
@@ -357,60 +367,76 @@ void CheckConditionalRestore(const std::wstring& directory)
 void CheckCallbackObjectAces()
 {
 	// replace differently sized SIDs while retaining optional GUIDs and callback data
-	GUID objectType{ 0x12345678, 0x1234, 0x1234, { 1, 2, 3, 4, 5, 6, 7, 8 } };
-	GUID inheritedType{ 0x87654321, 0x4321, 0x4321, { 8, 7, 6, 5, 4, 3, 2, 1 } };
+	constexpr GUID objectType{ 0x12345678, 0x1234, 0x1234, { 1, 2, 3, 4, 5, 6, 7, 8 } };
+	constexpr GUID inheritedType{ 0x87654321, 0x4321, 0x4321, { 8, 7, 6, 5, 4, 3, 2, 1 } };
 	auto grow = MakeOperation({ L"/ReplaceAccount", L"S-1-1-0:S-1-5-32-545:DACL" });
 	auto shrink = MakeOperation({ L"/ReplaceAccount", L"S-1-5-32-545:S-1-1-0:DACL" });
 	const BYTE types[] = { ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE, ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE,
 		SYSTEM_AUDIT_CALLBACK_OBJECT_ACE_TYPE };
-	for (BYTE type : types)
+	for (const BYTE type : types)
 	{
 		for (DWORD flags = 0; flags < 4; ++flags)
 		{
-			std::vector<BYTE> storage(256);
-			PACL acl = reinterpret_cast<PACL>(storage.data());
-			InitializeAcl(acl, static_cast<DWORD>(storage.size()), ACL_REVISION_DS);
+			constexpr DWORD capacity = 256;
+			struct { ACL Header; std::array<BYTE, capacity - sizeof(ACL)> Data; } storage{};
+			PACL acl = &storage.Header;
+			Require(InitializeAcl(acl, capacity, ACL_REVISION_DS) != 0, "Initialize object ACL");
 
-			// callback object entries retain their flags field even when neither GUID is present
-			std::vector<BYTE> entryBytes(128);
-			auto objectAce = reinterpret_cast<ACCESS_ALLOWED_CALLBACK_OBJECT_ACE*>(entryBytes.data());
-			objectAce->Header.AceType = type;
-			objectAce->Header.AceFlags = OBJECT_INHERIT_ACE;
-			objectAce->Mask = FILE_READ_DATA;
-			objectAce->Flags = flags;
-			auto cursor = reinterpret_cast<BYTE*>(&objectAce->ObjectType);
-			if (flags & ACE_OBJECT_TYPE_PRESENT) { memcpy(cursor, &objectType, sizeof(GUID)); cursor += sizeof(GUID); }
+			// The optional GUIDs precede the SID and the callback payload.
+			struct
+			{
+				ACE_HEADER Header;
+				ACCESS_MASK Mask;
+				DWORD Flags;
+				std::array<BYTE, 2 * sizeof(GUID) + SECURITY_MAX_SID_SIZE + sizeof(DWORD)> Data;
+			} objectAce{};
+			objectAce.Header.AceType = type;
+			objectAce.Header.AceFlags = OBJECT_INHERIT_ACE;
+			objectAce.Mask = FILE_READ_DATA;
+			objectAce.Flags = flags;
+			size_t guidBytes = 0;
+			if (flags & ACE_OBJECT_TYPE_PRESENT)
+			{
+				memcpy(objectAce.Data.data(), &objectType, sizeof(GUID));
+				guidBytes += sizeof(GUID);
+			}
 			if (flags & ACE_INHERITED_OBJECT_TYPE_PRESENT)
 			{
-				memcpy(cursor, &inheritedType, sizeof(GUID));
-				cursor += sizeof(GUID);
+				memcpy(&objectAce.Data.at(guidBytes), &inheritedType, sizeof(GUID));
+				guidBytes += sizeof(GUID);
 			}
-			const auto sidOffset = cursor - entryBytes.data();
-			const auto sidLength = GetLengthSid(GetSidFromName(L"S-1-1-0"));
-			Require(CopySid(sidLength, cursor, GetSidFromName(L"S-1-1-0")) != 0, "Build callback object SID");
-			cursor += sidLength;
+			const auto original = GetSidFromName(L"S-1-1-0");
+			const auto sidLength = GetLengthSid(original);
+			Require(CopySid(sidLength, &objectAce.Data.at(guidBytes), original) != 0, "Build callback object SID");
 			constexpr DWORD payload = 0x1234abcd;
-			memcpy(cursor, &payload, sizeof(payload));
-			objectAce->Header.AceSize = static_cast<WORD>(cursor + sizeof(payload) - entryBytes.data());
-			Require(AddAce(acl, ACL_REVISION_DS, MAXDWORD, objectAce, objectAce->Header.AceSize) != 0,
+			memcpy(&objectAce.Data.at(guidBytes + sidLength), &payload, sizeof(payload));
+			const auto sidOffset = offsetof(ACCESS_ALLOWED_CALLBACK_OBJECT_ACE, ObjectType) + guidBytes;
+			Require(SUCCEEDED(SizeTToWord(sidOffset + sidLength + sizeof(payload), &objectAce.Header.AceSize)) &&
+				AddAce(acl, ACL_REVISION_DS, MAXDWORD, &objectAce, objectAce.Header.AceSize) != 0,
 				"Build callback object ACE");
-			auto ace = AcePosition{}.Get(acl);
-			std::vector<BYTE> prefix(reinterpret_cast<BYTE*>(ace), reinterpret_cast<BYTE*>(ace) + sidOffset);
+
+			// Read the resulting bytes through Windows independently of the production ACE traversal.
 			bool cleanup = false;
 			ObjectEntry entry{};
-			for (Operation* operation : { grow.get(), shrink.get() })
+			for (const bool growing : { true, false })
 			{
-				Require(operation->ProcessAclAction(L"DACL", entry, acl, cleanup), "Replace callback object SID");
-				ace = AcePosition{}.Get(acl);
-				auto sid = Operation::GetSidFromAce(ace);
-				Require(IsValidAcl(acl) && EqualSid(sid,
-					GetSidFromName(operation == grow.get() ? L"S-1-5-32-545" : L"S-1-1-0")), "Find replaced callback SID");
+				auto& operation = growing ? *grow : *shrink;
+				Require(operation.ProcessAclAction(L"DACL", entry, acl, cleanup), "Replace callback object SID");
+				void* data = nullptr;
+				if (!IsValidAcl(acl) || !GetAce(acl, 0, &data) || !data)
+					throw std::runtime_error("Read updated callback object ACE");
+				const auto* ace = static_cast<const ACE_ACCESS_HEADER*>(data);
+				const auto target = GetSidFromName(growing ? L"S-1-5-32-545" : L"S-1-1-0");
+				const auto targetLength = GetLengthSid(target);
+				Require(ace->AceSize == sidOffset + targetLength + sizeof(payload), "Resize callback ACE");
+				std::vector<BYTE> bytes(ace->AceSize);
+				memcpy(bytes.data(), data, bytes.size());
+				Require(EqualSid(&bytes.at(sidOffset), target) != 0, "Find replaced callback SID");
 				Require(ace->AceType == type && ace->AceFlags == OBJECT_INHERIT_ACE && ace->Mask == FILE_READ_DATA,
 					"Preserve callback ACE permissions");
-				Require(memcmp(reinterpret_cast<BYTE*>(ace) + sizeof(ACE_ACCESS_HEADER),
-					prefix.data() + sizeof(ACE_ACCESS_HEADER), sidOffset - sizeof(ACE_ACCESS_HEADER)) == 0,
+				Require(memcmp(&bytes.at(sizeof(ACE_ACCESS_HEADER)), &objectAce.Flags, sizeof(DWORD) + guidBytes) == 0,
 					"Preserve callback object GUIDs");
-				Require(memcmp(static_cast<BYTE*>(sid) + GetLengthSid(sid), &payload, sizeof(payload)) == 0,
+				Require(memcmp(&bytes.at(sidOffset + targetLength), &payload, sizeof(payload)) == 0,
 					"Preserve callback payload");
 			}
 			if (cleanup) LocalFree(acl);
@@ -459,7 +485,7 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 		updated.find(L"(AU;SA;CC;;;AU)") != std::wstring::npos, "Later backup includes owner, group, DACL, and SACL edits");
 	Require(updated.find(L"D:PAI") != std::wstring::npos && updated.find(L"S:PAI") != std::wstring::npos,
 		"Synchronization retains descriptor control flags");
-	Require(capture.Snapshots.size() == 1 && capture.Snapshots[0].find(L"(A;;FW;;;BU)") != std::wstring::npos,
+	Require(capture.Snapshots.size() == 1 && capture.Snapshots.at(0).find(L"(A;;FW;;;BU)") != std::wstring::npos,
 		"A later edit remains valid after descriptor synchronization");
 	Require(CommittedDacl.find(L"(A;;FW;;;BU)") != std::wstring::npos && processor.ItemsUpdatedSuccess == 1ull &&
 		!InputOutput::HadErrors(), "Commit the final working ACL");
@@ -469,17 +495,17 @@ void CheckDescriptorPipeline(const std::wstring& directory)
 	CaptureDescriptor nullCapture;
 	Processor nullProcessor({ *grant, nullCapture });
 	nullProcessor.AnalyzeSecurity(entry);
-	Require(nullCapture.Snapshots[0].find(L"(A;;FR;;;WD)") != std::wstring::npos &&
-		nullCapture.Snapshots[0].find(L"NO_ACCESS_CONTROL") == std::wstring::npos, "Publish replacement of a null DACL");
+	Require(nullCapture.Snapshots.at(0).find(L"(A;;FR;;;WD)") != std::wstring::npos &&
+		nullCapture.Snapshots.at(0).find(L"NO_ACCESS_CONTROL") == std::wstring::npos, "Publish replacement of a null DACL");
 	InitialDescriptor.clear();
 }
 
 void CheckRestoreProtection(const std::wstring& directory)
 {
 	// restore both protection states independently, including subsequent inheritance operations
-	for (bool daclProtected : { false, true })
+	for (const bool daclProtected : { false, true })
 	{
-		for (bool saclProtected : { false, true })
+		for (const bool saclProtected : { false, true })
 		{
 			InputOutput::HadErrors() = false;
 			InitialDescriptor = L"O:SYG:SYD:(A;;FA;;;SY)S:(AU;SA;0x1;;;WD)";
@@ -498,15 +524,15 @@ void CheckRestoreProtection(const std::wstring& directory)
 			entry.Depth = 1;
 			Processor processor({ *grant, *restore, capture });
 			processor.AnalyzeSecurity(entry);
-			const DWORD daclFlags = PROTECTED_DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
-			const DWORD saclFlags = PROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_SACL_SECURITY_INFORMATION;
+			constexpr DWORD daclFlags = PROTECTED_DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION;
+			constexpr DWORD saclFlags = PROTECTED_SACL_SECURITY_INFORMATION | UNPROTECTED_SACL_SECURITY_INFORMATION;
 			Require((CommittedInformation & daclFlags) == (daclProtected ?
 				PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION), "Restore DACL protection");
 			const DWORD expectedSaclFlag = saclProtected ?
 				PROTECTED_SACL_SECURITY_INFORMATION : UNPROTECTED_SACL_SECURITY_INFORMATION;
 			Require((CommittedInformation & saclFlags) == expectedSaclFlag, "Restore SACL protection");
 			Require(CommittedDacl.find(L";;;BU)") == std::wstring::npos, "Restore replaces earlier ACL allocations");
-			Require((capture.Snapshots[0].find(L"S:P") != std::wstring::npos) == saclProtected,
+			Require((capture.Snapshots.at(0).find(L"S:P") != std::wstring::npos) == saclProtected,
 				"Descriptor readers see restored SACL protection");
 
 			// the last inheritance operation governs both commit flags and descriptor readers
@@ -515,8 +541,8 @@ void CheckRestoreProtection(const std::wstring& directory)
 			inheritedProcessor.AnalyzeSecurity(entry);
 			Require((CommittedInformation & daclFlags) == UNPROTECTED_DACL_SECURITY_INFORMATION &&
 				(CommittedInformation & saclFlags) == UNPROTECTED_SACL_SECURITY_INFORMATION, "Later inheritance wins");
-			Require(inheritedCapture.Snapshots[0].find(L"D:P") == std::wstring::npos &&
-				inheritedCapture.Snapshots[0].find(L"S:P") == std::wstring::npos, "Publish pending inheritance changes");
+			Require(inheritedCapture.Snapshots.at(0).find(L"D:P") == std::wstring::npos &&
+				inheritedCapture.Snapshots.at(0).find(L"S:P") == std::wstring::npos, "Publish pending inheritance changes");
 			Require(!InputOutput::HadErrors(), "Restore pipeline completes without errors");
 		}
 	}
@@ -603,7 +629,7 @@ void CheckMixedPathLogging(const std::wstring& directory)
 class DeleteRegistryEntry final : public Operation
 {
 public:
-	DeleteRegistryEntry() { AppliesToObject = true; }
+	DeleteRegistryEntry() noexcept { AppliesToObject = true; }
 	void ProcessObjectAction(ObjectEntry& entry) override
 	{
 		Require(RegDeleteKey(HKEY_CURRENT_USER, entry.NameExtended.c_str()) == ERROR_SUCCESS,
@@ -645,28 +671,29 @@ void CheckSecurityReadFailure(const std::wstring& directory)
 	Require(processor.ItemsReadFailures == 1ull && InputOutput::HadErrors(), "Record security read failures");
 }
 
-int wmain(int argc, WCHAR* argv[])
+int wmain(int argc, const WCHAR* const argv[])
 {
 	try
 	{
-		Require(argc == 2, "Supply a temporary output directory");
+		Require(argv && argc == 2, "Supply a temporary output directory");
+		const std::wstring directory(std::span(argv, argc).back());
 		InputOutput::InQuietMode() = true;
 		CheckCanonicalization();
 		CheckAuditRedundancy();
 		CheckCompactionPrecedence();
 		CheckAclGrowthLimit();
 		CheckConditionalGrant();
-		CheckIdentityMappings(argv[1]);
-		CheckMapCopies(argv[1]);
-		CheckConditionalRestore(argv[1]);
+		CheckIdentityMappings(directory);
+		CheckMapCopies(directory);
+		CheckConditionalRestore(directory);
 		CheckCallbackObjectAces();
-		CheckDescriptorPipeline(argv[1]);
-		CheckRestoreProtection(argv[1]);
+		CheckDescriptorPipeline(directory);
+		CheckRestoreProtection(directory);
 		CheckShareDiscovery();
-		CheckMissingRestoredIdentities(argv[1]);
-		CheckMixedPathLogging(argv[1]);
+		CheckMissingRestoredIdentities(directory);
+		CheckMixedPathLogging(directory);
 		CheckRegistryDeletion();
-		CheckSecurityReadFailure(argv[1]);
+		CheckSecurityReadFailure(directory);
 		std::wcout << L"PASS: native ACL, descriptor pipeline, and share discovery regressions\n";
 		return 0;
 	}
