@@ -42,10 +42,18 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 		std::exit(-1);
 	}
 
-	struct SocketGuard { ~SocketGuard() { WSACleanup(); } } oSocketGuard;
+	struct SocketGuard
+	{
+		SocketGuard() = default;
+		SocketGuard(const SocketGuard&) = delete;
+		SocketGuard& operator=(const SocketGuard&) = delete;
+		SocketGuard(SocketGuard&&) = delete;
+		SocketGuard& operator=(SocketGuard&&) = delete;
+		~SocketGuard() { WSACleanup(); }
+	} oSocketGuard;
 
 	// find a domain controller for the specified domain
-	SmartPointer<PDOMAIN_CONTROLLER_INFO> pDomainControllerInfo(NetApiBufferFree, nullptr);
+	SmartPointer<PDOMAIN_CONTROLLER_INFO, NetApiBufferFree> pDomainControllerInfo;
 	if (DsGetDcName(nullptr, sDomain.c_str(), nullptr, nullptr,
 		DS_IS_FLAT_NAME | DS_RETURN_DNS_NAME | DS_TRY_NEXTCLOSEST_SITE | DS_FORCE_REDISCOVERY,
 		&pDomainControllerInfo) != ERROR_SUCCESS)
@@ -128,7 +136,7 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 			tAddressArray[0].iSockaddrLength = static_cast<int>(pAddressInfo->ai_addrlen);
 
 			// fetch the site name associated with the device
-			SmartPointer<LPWSTR*> sSiteName(NetApiBufferFree, nullptr);
+			SmartPointer<LPWSTR*, NetApiBufferFree> sSiteName;
 			bool bMatchSite = false;
 			if (DsAddressToSiteNames(sDomainController.c_str(), 1, tAddressArray, &sSiteName) == NO_ERROR)
 			{

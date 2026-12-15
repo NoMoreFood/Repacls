@@ -22,7 +22,7 @@ void Processor::AnalyzeSecurity(ObjectEntry& oEntry)
 	// associate system errors with the current object before continuing the scan
 	auto ReportError = [](const WCHAR* sMessage, DWORD iError)
 	{
-		SmartPointer<WCHAR*> sError(LocalFree);
+		SmartPointer<WCHAR*, LocalFree> sError;
 		FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
 			FORMAT_MESSAGE_IGNORE_INSERTS | FORMAT_MESSAGE_MAX_WIDTH_MASK, nullptr, iError, 0,
 			reinterpret_cast<LPWSTR>(&sError), 0, nullptr);
@@ -31,7 +31,7 @@ void Processor::AnalyzeSecurity(ObjectEntry& oEntry)
 	};
 
 	// keep an absolute view so ordered readers always observe pending changes
-	SmartPointer<PSECURITY_DESCRIPTOR> tStorage(LocalFree);
+	SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> tStorage;
 	SECURITY_DESCRIPTOR tCurrent{};
 	auto ReadParts = [&]() noexcept
 	{

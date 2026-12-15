@@ -33,7 +33,7 @@ std::unique_ptr<Operation> MakeOperation(std::initializer_list<std::wstring> arg
 
 std::wstring Describe(PSECURITY_DESCRIPTOR descriptor, SECURITY_INFORMATION information)
 {
-	SmartPointer<WCHAR*> text(LocalFree);
+	SmartPointer<WCHAR*, LocalFree> text;
 	Require(ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1,
 		information, &text, nullptr) != 0, "Convert descriptor to SDDL");
 	return std::wstring(text);
@@ -56,7 +56,7 @@ bool CanRead(PACL acl)
 	SetSecurityDescriptorDacl(&descriptor, TRUE, acl, FALSE);
 	SetSecurityDescriptorOwner(&descriptor, GetSidFromName(L"S-1-5-18"), FALSE);
 	SetSecurityDescriptorGroup(&descriptor, GetSidFromName(L"S-1-5-18"), FALSE);
-	SmartPointer<HANDLE> token(CloseHandle), impersonation(CloseHandle);
+	SmartPointer<HANDLE, CloseHandle> token, impersonation;
 	Require(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &token) != 0 &&
 		DuplicateToken(token, SecurityImpersonation, &impersonation) != 0, "Create access-check token");
 	GENERIC_MAPPING mapping{ FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
@@ -161,7 +161,7 @@ void CheckCanonicalization()
 	for (const auto* sddl : { L"D:(A;ID;0x1;;;WD)(D;ID;0x1;;;WD)",
 		L"D:(A;;0x2;;;WD)(D;;0x2;;;WD)(A;ID;0x1;;;WD)(D;ID;0x1;;;WD)" })
 	{
-		SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse canonicalization fixture");
 		PACL acl = nullptr;
@@ -191,7 +191,7 @@ void CheckAuditRedundancy()
 		{ L"S:(AU;SA;0x1;;;WD)(AU;SAFAID;0x1;;;WD)", true },
 		{ L"S:(AU;SAFA;0x1;;;WD)(AU;SAFAID;0x1;;;WD)", true } })
 	{
-		SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse audit fixture");
 		PACL acl = nullptr;
@@ -214,7 +214,7 @@ void CheckCompactionPrecedence()
 	for (const auto* sddl : { L"D:(A;;0x2;;;WD)(D;;0x1;;;WD)(A;;0x1;;;WD)",
 		L"D:(D;;0x2;;;WD)(A;;0x1;;;WD)(D;;0x1;;;WD)" })
 	{
-		SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse compaction fixture");
 		PACL acl = nullptr;
@@ -259,7 +259,7 @@ void CheckAclGrowthLimit()
 void CheckConditionalGrant()
 {
 	// a conditional allow is not a duplicate of an unconditional grant
-	SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+	SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 	Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(
 		L"D:(XA;;FR;;;WD;(@User.Test == 1))", SDDL_REVISION_1, &descriptor, nullptr) != 0,
 		"Parse conditional permission fixture");
@@ -291,7 +291,7 @@ void CheckIdentityMappings(const std::wstring& directory)
 	auto operation = MakeOperation({ L"/ReplaceMap", path + L"|DACL" });
 	for (const auto* sddl : { L"D:(A;;0x1;;;WD)(A;;0x2;;;AU)", L"D:(A;;0x2;;;AU)(A;;0x1;;;WD)" })
 	{
-		SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 		Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1,
 			&descriptor, nullptr) != 0, "Parse identity-map fixture");
 		PACL acl = nullptr;
@@ -314,7 +314,7 @@ void CheckMapCopies(const std::wstring& directory)
 	const auto path = directory + L"\\copy.map";
 	std::ofstream(path) << "S-1-1-0:S-1-5-11\nS-1-5-11:S-1-5-32-545\n";
 	auto operation = MakeOperation({ L"/CopyMap", path });
-	SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree);
+	SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor;
 	Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(
 		L"D:(D;;0x2;;;WD)(A;OICI;0x1;;;WD)(A;ID;0x4;;;WD)S:(AU;SAFA;0x1;;;WD)(AU;FA;0x2;;;WD)",
 		SDDL_REVISION_1, &descriptor, nullptr), "Parse copy fixture");
@@ -329,7 +329,7 @@ void CheckMapCopies(const std::wstring& directory)
 		bool cleanup = false;
 		Require(operation->ProcessAclAction(audit ? L"SACL" : L"DACL", entry, acl, cleanup),
 			"Copy explicit permissions and audit outcomes");
-		SmartPointer<PACL> owned(LocalFree, cleanup ? acl : nullptr);
+		SmartPointer<PACL, LocalFree> owned(cleanup ? acl : nullptr);
 		Require(IsValidAcl(acl) && acl->AceCount == (audit ? 4 : 5), "Copy each original explicit entry once");
 
 		// both the source and target retain the exact access type, inheritance and audit bits
@@ -351,7 +351,7 @@ void CheckConditionalRestore(const std::wstring& directory)
 	const auto path = directory + L"\\conditional.backup";
 	std::ofstream(path) << "regression|D:(XA;;FR;;;WD;((@User.Test == 1) || (@User.Test == 2)))\n";
 	auto restore = MakeOperation({ L"/RestoreSecurity", path });
-	SmartPointer<PSECURITY_DESCRIPTOR> descriptor(LocalFree, restore->ProcessSdAction(L"regression", nullptr));
+	SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> descriptor(restore->ProcessSdAction(L"regression", nullptr));
 	Require(descriptor.IsValid() && Describe(descriptor, DACL_SECURITY_INFORMATION).find(L"||") != std::wstring::npos,
 		"Retain conditional expressions when restoring descriptors");
 }
@@ -621,7 +621,7 @@ void CheckRegistryDeletion()
 	entry.Name = L"CURRENT_USER\\" + entry.NameExtended;
 	entry.ObjectType = SE_REGISTRY_KEY;
 	entry.hObject = HKEY_CURRENT_USER;
-	SmartPointer<HKEY> key(RegCloseKey);
+	SmartPointer<HKEY, RegCloseKey> key;
 	Require(RegCreateKeyEx(HKEY_CURRENT_USER, entry.NameExtended.c_str(), 0, nullptr, 0,
 		KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS, "Create registry enumeration fixture");
 	DeleteRegistryEntry remove;

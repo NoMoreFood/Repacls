@@ -22,7 +22,7 @@ PSID GetSidFromName(const std::wstring& sAccountName)
 {
 	// keep the SID storage stable for the lifetime of every operation
 	static std::shared_mutex oMutex;
-	static std::map<std::wstring, SmartPointer<PSID>> oNameToSidLookup;
+	static std::map<std::wstring, SmartPointer<PSID, LocalFree>> oNameToSidLookup;
 	{
 		std::shared_lock oLock(oMutex);
 		const auto oEntry = oNameToSidLookup.find(sAccountName);
@@ -30,7 +30,7 @@ PSID GetSidFromName(const std::wstring& sAccountName)
 	}
 
 	// accept SID strings directly or resolve the account to an owned SID
-	SmartPointer<PSID> tSid(LocalFree);
+	SmartPointer<PSID, LocalFree> tSid;
 	if (!ConvertStringSidToSid(sAccountName.c_str(), &tSid))
 	{
 		BYTE tBuffer[SECURITY_MAX_SID_SIZE]{};
@@ -110,7 +110,7 @@ std::wstring GetNameFromSidEx(const PSID tSid, bool* bMarkAsOrphan)
 	if (!sName.empty()) return sName;
 
 	// if sid is unresolvable then return sid in string form
-	SmartPointer<WCHAR*> sSidBuf(LocalFree, nullptr);
+	SmartPointer<WCHAR*, LocalFree> sSidBuf;
 	if (!ConvertSidToStringSid(tSid, &sSidBuf)) return L"";
 	std::wstring sSid(sSidBuf);
 	return sSid;
@@ -208,7 +208,7 @@ std::wstring GenerateAccessMask(DWORD iCurrentMask)
 VOID EnablePrivs()
 {
 	// enable privileges already assigned to this process without changing account policy
-	SmartPointer<HANDLE> hToken(CloseHandle, nullptr);
+	SmartPointer<HANDLE, CloseHandle> hToken;
 	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &hToken))
 	{
 		Print(L"WARNING: Could not open process token for enabling privileges.");
@@ -311,8 +311,8 @@ HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, con
 {
 	// match aliases by volume and file ID before truncating a report
 	using FileKey = std::tuple<DWORD, DWORD, DWORD, std::wstring>;
-	static std::map<FileKey, std::pair<SmartPointer<HANDLE>, std::wstring>> oReports;
-	SmartPointer<HANDLE> hFile(CloseHandle, CreateFile(sPath.c_str(), GENERIC_WRITE,
+	static std::map<FileKey, std::pair<SmartPointer<HANDLE, CloseHandle>, std::wstring>> oReports;
+	SmartPointer<HANDLE, CloseHandle> hFile(CreateFile(sPath.c_str(), GENERIC_WRITE,
 		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
 	BY_HANDLE_FILE_INFORMATION tInfo{};
 	if (!hFile.IsValid() || !GetFileInformationByHandle(hFile, &tInfo))
@@ -350,17 +350,24 @@ HANDLE OpenReport(const std::wstring& sPath, const std::wstring& sOperation, con
 	return hReport;
 }
 
+// Each successful initialization, including S_FALSE, needs a matching release on the same thread.
+struct ComApartment final
+{
+	const HRESULT Result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+	ComApartment() noexcept = default;
+	ComApartment(const ComApartment&) = delete;
+	ComApartment& operator=(const ComApartment&) = delete;
+	ComApartment(ComApartment&&) = delete;
+	ComApartment& operator=(ComApartment&&) = delete;
+	~ComApartment() { if (SUCCEEDED(Result)) CoUninitialize(); }
+};
+
 std::wstring GetAntivirusStateDescription()
 {
 	// initialize COM for checking the antivirus status
-	const HRESULT hResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-	if (hResult != S_OK && hResult != S_FALSE)
-	{
-		return L"Unknown";
-	}
-
-	// ensure CoUninitialize is called for every success path that returns
-	struct ComGuard { ~ComGuard() { CoUninitialize(); } } comGuard;
+	const ComApartment oCom;
+	if (FAILED(oCom.Result)) return L"Unknown";
 
 	// query each registered product until an active provider is found
 	CComPtr<IWSCProductList> oProducts;
@@ -444,17 +451,10 @@ BOOL WriteToFile(const std::wstring& sStringToWrite, HANDLE hFile) noexcept
 VOID InitThreadCom()
 {
 	// balance COM initialization on every thread that uses it
-	struct ThreadCom
+	thread_local const ComApartment oCom;
+	if (FAILED(oCom.Result))
 	{
-		ThreadCom()
-		{
-			if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
-			{
-				Print(L"Could not initialize COM.");
-				std::exit(-1);
-			}
-		}
-		~ThreadCom() { CoUninitialize(); }
-	};
-	thread_local ThreadCom oCom;
+		Print(L"Could not initialize COM.");
+		std::exit(-1);
+	}
 }

@@ -33,7 +33,7 @@ PSECURITY_DESCRIPTOR OperationBackupSecurity::ProcessSdAction(const std::wstring
 	PSECURITY_DESCRIPTOR tDescriptor)
 {
 	// serialize the current state, including pending component edits
-	SmartPointer<WCHAR*> sInfo(LocalFree);
+	SmartPointer<WCHAR*, LocalFree> sInfo;
 	if (!ConvertSecurityDescriptorToStringSecurityDescriptor(tDescriptor, SDDL_REVISION_1,
 		DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
 		&sInfo, nullptr))

@@ -6,14 +6,18 @@
 class OperationLog final : public Operation
 {
 
-	static SmartPointer<HANDLE> hLogHandle;
+	static SmartPointer<HANDLE, CloseHandle> hLogHandle;
 
 public:
 
 	// constructors
 	OperationLog(std::queue<std::wstring> & oArgList, const std::wstring & sCommand);
 
-	// destructor
+	// The active log has a single owner for the duration of the scan.
+	OperationLog(const OperationLog&) = delete;
+	OperationLog& operator=(const OperationLog&) = delete;
+	OperationLog(OperationLog&&) = delete;
+	OperationLog& operator=(OperationLog&&) = delete;
 	~OperationLog() override;
 
 	// functions

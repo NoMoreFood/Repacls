@@ -67,7 +67,7 @@ OperationSharePaths::OperationSharePaths(std::queue<std::wstring> & oArgList, co
 	std::map<std::wstring, std::wstring> mPaths;
 	do
 	{
-		SmartPointer<PSHARE_INFO_2> tInfo(NetApiBufferFree, nullptr);
+		SmartPointer<PSHARE_INFO_2, NetApiBufferFree> tInfo;
 		DWORD iEntries = 0;
 		DWORD iTotalEntries = 0;
 

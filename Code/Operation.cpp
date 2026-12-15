@@ -316,7 +316,7 @@ bool Operation::CopyAcl(const WCHAR* sSdPart, PACL& tCurrentAcl, bool& bAclRepla
 	}
 
 	const DWORD iSize = tInfo.AclBytesInUse + iExtraSize;
-	SmartPointer<PACL> tNewAcl(LocalFree, static_cast<PACL>(LocalAlloc(LMEM_FIXED, iSize)));
+	SmartPointer<PACL, LocalFree> tNewAcl(static_cast<PACL>(LocalAlloc(LMEM_FIXED, iSize)));
 	if (!tNewAcl)
 	{
 		InputOutput::AddError(L"Could not allocate the updated ACL.", sSdPart);

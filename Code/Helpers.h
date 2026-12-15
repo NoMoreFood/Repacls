@@ -41,43 +41,25 @@ struct SidCompare
 	}
 };
 
-//
-// SmartPointer<>. Custom template for WinAPI resource cleanup.
-// Automatically invokes the provided cleanup callable in its destructor.
-//
-template <typename T>
+// Own one Win32 resource with its matching release function.
+template<typename T, auto Cleanup>
 class SmartPointer final
 {
 public:
 
+    explicit SmartPointer(T data = nullptr) noexcept : m_data(data) {}
+    ~SmartPointer() { Release(); }
     SmartPointer(const SmartPointer&) = delete;
     SmartPointer& operator=(const SmartPointer&) = delete;
-
-    SmartPointer(std::function<void(T)> cleanup, T data = nullptr) noexcept :
-        m_cleanup(std::move(cleanup)), m_data(data) {}
-
-    ~SmartPointer()
-    {
-        Release();
-    }
-
-    SmartPointer(SmartPointer&& src) noexcept
-    {
-        m_cleanup = std::move(src.m_cleanup);
-        m_data = src.m_data;
-        src.m_data = nullptr;
-    }
+    SmartPointer(SmartPointer&& src) noexcept : m_data(std::exchange(src.m_data, nullptr)) {}
 
     SmartPointer& operator=(SmartPointer&& src) noexcept
     {
-        if (std::addressof(*this) != std::addressof(src))
+        if (this != std::addressof(src))
         {
             Release();
-            m_cleanup = std::move(src.m_cleanup);
-            m_data = src.m_data;
-            src.m_data = nullptr;
+            m_data = std::exchange(src.m_data, nullptr);
         }
-
         return *this;
     }
 
@@ -90,7 +72,7 @@ public:
     {
         if (IsValid())
         {
-            m_cleanup(m_data);
+            Cleanup(m_data);
             m_data = nullptr;
         }
     }
@@ -110,6 +92,5 @@ public:
 
 private:
 
-    std::function<void(T)> m_cleanup;
     T m_data;
 };

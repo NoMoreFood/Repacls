@@ -5,7 +5,7 @@
 #include <locale>
 #include <mutex>
 
-SmartPointer<HANDLE> OperationLog::hLogHandle(CloseHandle);
+SmartPointer<HANDLE, CloseHandle> OperationLog::hLogHandle;
 
 OperationLog::OperationLog(std::queue<std::wstring> & oArgList, const std::wstring & sCommand)
 {
@@ -50,18 +50,18 @@ void OperationLog::LogFileItem(const std::wstring & sInfoLevel, const std::wstri
 	if (!hLogHandle.IsValid()) return;
 
 	// get time string
-	WCHAR sDate[20] = {};
+	std::array<WCHAR, 20> sDate{};
 	const __time64_t tUtcTime = _time64(nullptr);
 	tm tLocalTime;
 	_localtime64_s(&tLocalTime, &tUtcTime);
-	std::ignore = wcsftime(sDate, _countof(sDate), L"%Y-%m-%d %H:%M:%S", &tLocalTime);
+	std::ignore = wcsftime(sDate.data(), sDate.size(), L"%Y-%m-%d %H:%M:%S", &tLocalTime);
 
 	// serialize concurrent writes from worker threads to avoid interleaved CSV rows
 	static std::mutex oWriteMutex;
 	std::lock_guard<std::mutex> oLock(oWriteMutex);
 
 	// write out information
-	if (WriteToFile(OutToCsv(sDate, sInfoLevel, sPath, sMessage), hLogHandle) == 0)
+	if (WriteToFile(OutToCsv(sDate.data(), sInfoLevel, sPath, sMessage), hLogHandle) == 0)
 	{
 		Print(L"ERROR: Could not write data to log file for parameter 'Log'.");
 		std::exit(-1);

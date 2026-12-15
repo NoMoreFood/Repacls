@@ -27,7 +27,7 @@ void OperationLocateText::ProcessObjectAction(ObjectEntry& tObjectEntry)
 
 	thread_local std::vector<char> tReadBuffer(64 * 1024);
 
-	SmartPointer<HANDLE> hFile(CloseHandle, CreateFile(tObjectEntry.Name.c_str(), GENERIC_READ,
+	SmartPointer<HANDLE, CloseHandle> hFile(CreateFile(tObjectEntry.Name.c_str(), GENERIC_READ,
 		FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
 	if (!hFile.IsValid())
 	{

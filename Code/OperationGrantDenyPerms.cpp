@@ -146,7 +146,7 @@ bool OperationGrantDenyPerms::ProcessAclAction(const WCHAR* const sSdPart, Objec
 	}
 
 	// merge the new trustee into the dacl
-	SmartPointer<PACL> tNewDacl(LocalFree, nullptr);
+	SmartPointer<PACL, LocalFree> tNewDacl;
 	if (SetEntriesInAcl(1, &tEa, tCurrentAcl, &tNewDacl) != ERROR_SUCCESS || !tNewDacl)
 	{
 		InputOutput::AddError(L"Could not modify permissions due to a system error.", sSdPart);

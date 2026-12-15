@@ -8,7 +8,7 @@ OperationRestoreSecurity::OperationRestoreSecurity(std::queue<std::wstring> & oA
 	ReadInputFile(NextArgument(oArgList), [&](const std::wstring& sLine)
 	{
 		const auto iSeparator = sLine.find(L'|');
-		SmartPointer<PSECURITY_DESCRIPTOR> tDesc(LocalFree);
+		SmartPointer<PSECURITY_DESCRIPTOR, LocalFree> tDesc;
 		ULONG iDescSize = 0;
 		if (iSeparator == std::wstring::npos || iSeparator == 0 || iSeparator + 1 == sLine.size() ||
 			!ConvertStringSecurityDescriptorToSecurityDescriptor(sLine.c_str() + iSeparator + 1,

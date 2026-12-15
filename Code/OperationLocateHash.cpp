@@ -61,14 +61,6 @@ OperationLocateHash::OperationLocateHash(std::queue<std::wstring> & oArgList, co
 	AppliesToObject = true;
 }
 
-OperationLocateHash::~OperationLocateHash()
-{
-	if (hAlgHandle != nullptr)
-	{
-		BCryptCloseAlgorithmProvider(hAlgHandle, 0);
-	}
-}
-
 void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 {
 	// skip directories
@@ -84,8 +76,8 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 	if (!std::regex_match(sFileName, tRegex)) return;
 
 	// each supported digest size identifies a separate reusable hash on this thread
-	thread_local std::map<DWORD, SmartPointer<BCRYPT_HASH_HANDLE>> oHashHandles;
-	auto& tHashHandle = oHashHandles.try_emplace(iHashLength, BCryptDestroyHash).first->second;
+	thread_local std::map<DWORD, SmartPointer<BCRYPT_HASH_HANDLE, BCryptDestroyHash>> oHashHandles;
+	auto& tHashHandle = oHashHandles.try_emplace(iHashLength).first->second;
 	thread_local std::vector<BYTE> tHash;
 	thread_local std::vector<BYTE> tBuffer(2ull * 1024ull * 1024ull);
 	if (!tHashHandle.IsValid())
@@ -98,7 +90,7 @@ void OperationLocateHash::ProcessObjectAction(ObjectEntry & tObjectEntry)
 	}
 	tHash.resize(iHashLength);
 
-	SmartPointer<HANDLE> hFile(CloseHandle, CreateFile(tObjectEntry.Name.c_str(), GENERIC_READ,
+	SmartPointer<HANDLE, CloseHandle> hFile(CreateFile(tObjectEntry.Name.c_str(), GENERIC_READ,
 		FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
 	if (!hFile.IsValid())
 	{

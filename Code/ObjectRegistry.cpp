@@ -37,7 +37,7 @@ void ObjectRegistry::GetBaseObject(std::wstring sPath)
 	}
 
 	// validate the root without requiring permission to enumerate its children
-	SmartPointer<HKEY> hParentKey(RegCloseKey, nullptr);
+	SmartPointer<HKEY, RegCloseKey> hParentKey;
 	if (RegOpenKeyEx(oRootEntry->second.first, tReg.NameExtended.c_str(), REG_OPTION_OPEN_LINK,
 		KEY_QUERY_VALUE, &hParentKey) != ERROR_SUCCESS)
 	{
@@ -62,7 +62,7 @@ void ObjectRegistry::GetChildObjects(ObjectEntry& oEntry)
 	if (oEntry.Depth >= OperationDepth::MaxDepth()) return;
 
 	// open handle so we can enumerate subkeys
-	SmartPointer<HKEY> hParentKey(RegCloseKey, nullptr);
+	SmartPointer<HKEY, RegCloseKey> hParentKey;
 	if (RegOpenKeyEx(static_cast<HKEY>(oEntry.hObject), oEntry.NameExtended.c_str(), REG_OPTION_OPEN_LINK, 
 		KEY_ENUMERATE_SUB_KEYS, &hParentKey) != ERROR_SUCCESS)
 	{

@@ -17,7 +17,7 @@ void OperationRemoveStreams::ProcessObjectAction(ObjectEntry& tObjectEntry)
 	// skip directories
 	if (IsDirectory(tObjectEntry.Attributes)) return;
 
-	SmartPointer<HANDLE> hFile(CloseHandle, CreateFile(tObjectEntry.Name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+	SmartPointer<HANDLE, CloseHandle> hFile(CreateFile(tObjectEntry.Name.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
 		nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
 	if (hFile == INVALID_HANDLE_VALUE)
 	{

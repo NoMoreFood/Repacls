@@ -4,7 +4,7 @@
 #include <regex>
 #include <vector>
 
-#include "Operation.h"
+#include "Helpers.h"
 
 class OperationLocateHash final : public Operation
 {
@@ -18,7 +18,8 @@ class OperationLocateHash final : public Operation
 
 	// hashing environment (algorithm handle and hash length are read-only after construction;
 	// per-thread hash/buffer state lives as thread_local inside ProcessObjectAction)
-	BCRYPT_ALG_HANDLE hAlgHandle = nullptr;
+	static void CloseAlgorithm(BCRYPT_ALG_HANDLE h) noexcept { BCryptCloseAlgorithmProvider(h, 0); }
+	SmartPointer<BCRYPT_ALG_HANDLE, CloseAlgorithm> hAlgHandle;
 	DWORD iHashLength = 0;
 
 public:
@@ -28,7 +29,4 @@ public:
 
 	// constructors
 	OperationLocateHash(std::queue<std::wstring> & oArgList, const std::wstring & sCommand);
-
-	// destructor
-	~OperationLocateHash() override;
 };

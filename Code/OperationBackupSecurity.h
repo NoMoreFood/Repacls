@@ -6,7 +6,7 @@
 class OperationBackupSecurity final : public Operation
 {
 
-	SmartPointer<HANDLE> hFile{ CloseHandle };
+	SmartPointer<HANDLE, CloseHandle> hFile;
 
 public:
 

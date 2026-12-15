@@ -6,6 +6,10 @@
 #include <Windows.h>
 #include <AccCtrl.h>
 #include <AclAPI.h>
+#include <intsafe.h>
+#include <array>
+#include <bit>
+#include <span>
 #include <string>
 #include <vector>
 #include <queue>
@@ -16,6 +20,7 @@
 #include <mutex>
 #include <format>
 #include <functional>
+#include <utility>
 #include <iostream>
 
 typedef struct ObjectEntry

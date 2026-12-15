@@ -67,7 +67,7 @@ void ObjectFile::GetChildObjects(ObjectEntry& oEntry)
 	oAttributes.ObjectName = &tPathU;
 
 	// get an open file handle
-	SmartPointer<HANDLE> hFindFile(NtClose, nullptr);
+	SmartPointer<HANDLE, NtClose> hFindFile;
 	IO_STATUS_BLOCK IoStatusBlock = {};
 	NTSTATUS Status = NtOpenFile(&hFindFile, FILE_LIST_DIRECTORY | SYNCHRONIZE,
 		&oAttributes, &IoStatusBlock, FILE_SHARE_READ | FILE_SHARE_WRITE,

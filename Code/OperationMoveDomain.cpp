@@ -35,7 +35,7 @@ PSID OperationMoveDomain::ResolveTarget(const WCHAR* sSdPart, PSID tCurrentSid)
 		*GetSidSubAuthority(tCurrentSid, 4) < 1000 && *GetSidSubAuthorityCount(tTargetDomain) >= 4 &&
 		*GetSidSubAuthority(tTargetDomain, 0) == 21)
 	{
-		SmartPointer<PSID> tSid(FreeSid);
+		SmartPointer<PSID, FreeSid> tSid;
 		if (!AllocateAndInitializeSid(GetSidIdentifierAuthority(tCurrentSid), 5, 21,
 			*GetSidSubAuthority(tTargetDomain, 1), *GetSidSubAuthority(tTargetDomain, 2),
 			*GetSidSubAuthority(tTargetDomain, 3), *GetSidSubAuthority(tCurrentSid, 4), 0, 0, 0, &tSid))
