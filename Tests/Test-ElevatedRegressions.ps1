@@ -4,6 +4,7 @@
 param([Parameter(Mandatory)][string]$ExePath)
 
 Set-StrictMode -Version Latest
+. "$PSScriptRoot\Invoke-Repacls.ps1"
 $ErrorActionPreference = 'Stop'
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('RepaclsElevatedRegression_' + [guid]::NewGuid().ToString('N'))
@@ -16,31 +17,6 @@ function Assert-That([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
     $script:checks++
     Write-Host "PASS: $Message"
-}
-
-function Invoke-Repacls {
-    param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
-    $start = [Diagnostics.ProcessStartInfo]::new($ExePath)
-    $start.UseShellExecute = $false
-    $start.CreateNoWindow = $true
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
-    $process = [Diagnostics.Process]::Start($start)
-    try {
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(60000)) {
-            $process.Kill($true)
-            throw 'Repacls exceeded the regression timeout.'
-        }
-        [PSCustomObject]@{
-            ExitCode = $process.ExitCode
-            Output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-        }
-    } finally {
-        $process.Dispose()
-    }
 }
 
 function Read-Descriptor([string]$BackupPath) {

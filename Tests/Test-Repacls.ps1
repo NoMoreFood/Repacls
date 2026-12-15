@@ -24,6 +24,7 @@ param(
 )
 
 Set-StrictMode -Version Latest
+. "$PSScriptRoot\Invoke-Repacls.ps1"
 $ErrorActionPreference = 'Stop'
 
 #region ── Helper: locate repacls.exe ──────────────────────────────────────────
@@ -44,6 +45,7 @@ if (-not $ExePath) {
     }
 }
 if (-not (Test-Path $ExePath)) { throw "repacls.exe not found at '$ExePath'." }
+$ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 Write-Host "Using repacls.exe at: $ExePath" -ForegroundColor Cyan
 
 #endregion
@@ -59,34 +61,6 @@ $Script:PassCount  = 0
 $Script:FailCount  = 0
 $Script:SkipCount  = 0
 $Script:TestNumber = 0
-
-function Invoke-Repacls {
-    <# Runs repacls.exe with the supplied arguments. Returns a PSCustomObject
-       with ExitCode, StdOut (string[]), and StdErr (string[]). #>
-    [CmdletBinding()]
-    param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
-
-    $psi = [System.Diagnostics.ProcessStartInfo]::new($ExePath)
-    $psi.UseShellExecute  = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError  = $true
-    $psi.CreateNoWindow = $true
-    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
-
-    $proc = [System.Diagnostics.Process]::Start($psi)
-    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-    $stderr = $proc.StandardError.ReadToEnd()
-    $stdout = $stdoutTask.GetAwaiter().GetResult()
-    $proc.WaitForExit()
-
-    [PSCustomObject]@{
-        ExitCode = $proc.ExitCode
-        StdOut   = ($stdout -split "`r?`n" | Where-Object { $_ -ne '' })
-        StdErr   = ($stderr -split "`r?`n" | Where-Object { $_ -ne '' })
-        RawOut   = $stdout
-        RawErr   = $stderr
-    }
-}
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -855,7 +829,8 @@ $tree19n = New-TestTree 'QuietTestNormal'
 # Run identical commands on equivalent fresh trees so /Quiet is the only variable.
 $r       = Invoke-Repacls '/Path' $tree19.Root  '/GrantPerms' "$NameEveryone`:(R)(CI)(OI)" '/Quiet' '/Threads' '1'
 $rNormal = Invoke-Repacls '/Path' $tree19n.Root '/GrantPerms' "$NameEveryone`:(R)(CI)(OI)" '/Threads' '1'
-Assert-True ($r.StdOut.Count -lt $rNormal.StdOut.Count) 'Quiet mode produces fewer output lines than normal'
+Assert-True (($r.RawOut -split "`n").Count -lt ($rNormal.RawOut -split "`n").Count) `
+    'Quiet mode produces fewer output lines than normal'
 
 # ═══════════════════════════════════════════════════════════════════════════════
 Write-Section '/Threads'

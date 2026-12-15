@@ -6,6 +6,7 @@ param(
 )
 
 Set-StrictMode -Version Latest
+. "$PSScriptRoot\Invoke-Repacls.ps1"
 $ErrorActionPreference = 'Stop'
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 $NativeExePath = (Resolve-Path -LiteralPath $NativeExePath).Path
@@ -19,36 +20,11 @@ function Assert-That([bool]$Condition, [string]$Message) {
     Write-Host "PASS: $Message"
 }
 
-function Invoke-Repacls {
-    param([Parameter(ValueFromRemainingArguments)][string[]]$Arguments)
-    $start = [Diagnostics.ProcessStartInfo]::new($ExePath)
-    $start.UseShellExecute = $false
-    $start.WorkingDirectory = (Get-Location).Path
-    $start.CreateNoWindow = $true
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
-    $process = [Diagnostics.Process]::Start($start)
-    try {
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(60000)) {
-            $process.Kill($true)
-            throw 'Repacls exceeded the regression timeout.'
-        }
-        [PSCustomObject]@{
-            ExitCode = $process.ExitCode
-            Output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-        }
-    } finally {
-        $process.Dispose()
-    }
-}
-
 try {
     # Native tests use Windows ACL APIs and capture privileged storage boundaries.
-    & $NativeExePath $testRoot
-    Assert-That ($LASTEXITCODE -eq 0) 'Native ACL and descriptor regressions pass'
+    $native = Invoke-Repacls -Program $NativeExePath $testRoot
+    Write-Host $native.Output
+    Assert-That ($native.ExitCode -eq 0) 'Native ACL and descriptor regressions pass'
 
     $fixtures = Join-Path $testRoot 'fixtures'
     New-Item -Path $fixtures -ItemType Directory | Out-Null
