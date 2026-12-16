@@ -1380,11 +1380,13 @@ try {
 Write-Section '/PathMode ActiveDirectory'
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Simply passing a syntactically correct but non-existent AD path should fail to read
-$r = Invoke-Repacls '/Path' 'OU=Bogus,DC=Local' '/PathMode' 'ActiveDirectory' '/FindAccount' $NameEveryone '/Threads' '1' '/MaxDepth' '0'
-# Lookup failures must propagate to the exit status and scan statistics.
-Assert-True ($r.ExitCode -ne 0 -and $r.RawOut -match 'Read Failures: 1' -and
-    $r.RawOut -match 'Enumeration Failures: 1') 'PathMode ActiveDirectory reports lookup failures'
+# Reading the missing OU fails at any depth. Only a scan that descends into it attempts enumeration.
+foreach ($depth in 0, 1) {
+    $r = Invoke-Repacls '/Path' 'OU=Bogus,DC=Local' '/PathMode' 'ActiveDirectory' '/FindAccount' $NameEveryone `
+        '/Threads' '1' '/MaxDepth' "$depth"
+    Assert-True ($r.ExitCode -ne 0 -and $r.RawOut -match 'Read Failures: 1' -and
+        $r.RawOut -match "Enumeration Failures: $depth") "ActiveDirectory reports lookup failures at depth $depth"
+}
 
 # ═══════════════════════════════════════════════════════════════════════════════
 Write-Section 'Domain operations (FindDomain, RemoveDomain)'
