@@ -127,10 +127,10 @@ OperationDomainPaths::OperationDomainPaths(std::queue<std::wstring>& oArgList, c
 		// cleanup ad search column
 		oSearch->FreeColumn(&oColumn);
 
-		// filter only allow servers in the specified site
+		// Keep servers whose site matches the requested pattern.
 		if (bFilterSite)
 		{
-			// fetch the the address information
+			// Resolve the host name and use its first address.
 			SmartPointer<PADDRINFOW, FreeAddrInfoW> pAddressInfo;
 			if (GetAddrInfo(sHostName.c_str(), nullptr, nullptr, &pAddressInfo) != 0) continue;
 			SOCKET_ADDRESS tAddress{};
